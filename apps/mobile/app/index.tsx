@@ -1,7 +1,7 @@
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/hooks/useAuth';
-import { LOG_TYPE_LABELS } from '@ponto/shared';
+import { LOG_TYPE_LABELS, type LogType } from '@ponto/shared';
 
 export default function HomeScreen() {
   const { session, logout } = useAuth();
@@ -11,7 +11,7 @@ export default function HomeScreen() {
     return null; // O layout vai redirecionar
   }
 
-  const handleAction = (type: string) => {
+  const handleAction = (type: LogType) => {
     router.push(`/clock-screen?logType=${type}`);
   };
 
@@ -20,7 +20,7 @@ export default function HomeScreen() {
       <Text style={styles.title}>Olá, {session.fullName}!</Text>
       
       <View style={styles.grid}>
-        {(Object.keys(LOG_TYPE_LABELS) as any[]).map((type) => (
+        {(Object.keys(LOG_TYPE_LABELS) as LogType[]).map((type) => (
           <Pressable
             key={type}
             style={styles.button}

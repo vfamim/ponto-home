@@ -35,3 +35,10 @@ supabase/.temp
 apps/mobile/.eas
 apps/mobile/ios
 apps/mobile/android
+.vercel
+
+# Gemini, Agent Skills and OpenCode configs
+.gemini
+.agents
+opencode.json
+.opencode.json

@@ -2,6 +2,11 @@ import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 
+interface AppConfigRow {
+  key: string;
+  value: string;
+}
+
 export default function SettingsPage() {
   const { user } = useAuth();
   const [qrValue, setQrValue] = useState('');
@@ -17,7 +22,7 @@ export default function SettingsPage() {
   const fetchConfig = async () => {
     setLoading(true);
     const { data } = await supabase.from('app_config').select('*').in('key', ['kitchen_qr_code', 'lunch_break_minutes']);
-    (data ?? []).forEach((row: any) => {
+    (data ?? []).forEach((row: AppConfigRow) => {
       if (row.key === 'kitchen_qr_code') setQrValue(row.value);
       if (row.key === 'lunch_break_minutes') setLunchMinutes(String(row.value));
     });
@@ -82,10 +87,36 @@ export default function SettingsPage() {
         <button
           type="submit"
           disabled={saving}
-          className="bg-green-700 text-white py-2 px-4 rounded-lg hover:bg-green-800 disabled:opacity-60 font-semibold"
+          className="w-full bg-green-700 text-white py-3 px-4 rounded-lg hover:bg-green-800 disabled:opacity-60 font-semibold cursor-pointer transition-colors"
         >
-          {saving ? 'Salvando...' : 'Salvar'}
+          {saving ? 'Salvando...' : 'Salvar Alterações'}
         </button>
+
+        {qrValue && (
+          <div className="border-t border-gray-100 pt-6 flex flex-col items-center gap-3">
+            <span className="block text-sm font-bold text-gray-700 text-center">
+              QR Code Oficial para Impressão
+            </span>
+            <div className="bg-white p-4 border border-gray-200 rounded-2xl shadow-sm flex items-center justify-center">
+              <img
+                src={`https://quickchart.io/qr?text=${encodeURIComponent(String(qrValue).replace(/^"|"$/g, ''))}&size=200`}
+                alt="QR Code do Ponto"
+                className="w-44 h-44"
+              />
+            </div>
+            <p className="text-xs text-gray-400 text-center max-w-xs leading-relaxed">
+              Imprima este código e fixe-o na parede do local de trabalho (ex: cozinha) para os funcionários escanearem.
+            </p>
+            <a
+              href={`https://quickchart.io/qr?text=${encodeURIComponent(String(qrValue).replace(/^"|"$/g, ''))}&size=500`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-sm font-bold text-green-700 hover:text-green-800 hover:underline cursor-pointer mt-1"
+            >
+              Abrir imagem em alta resolução (Para Impressão)
+            </a>
+          </div>
+        )}
       </form>
 
       {user && (

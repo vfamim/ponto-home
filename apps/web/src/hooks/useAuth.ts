@@ -6,6 +6,22 @@ export function useAuth() {
 const [user, setUser] = useState<User | null>(null);
 const [loading, setLoading] = useState(true);
 
+const mapAuthError = (message: string) => {
+  if (message === 'Invalid login credentials') {
+    return 'Credenciais invalidas. Confira email/senha ou crie conta.';
+  }
+
+  if (message === 'Email not confirmed') {
+    return 'Email nao confirmado. Verifique caixa de entrada.';
+  }
+
+  if (message === 'User already registered') {
+    return 'Usuario ja cadastrado. Faca login.';
+  }
+
+  return message;
+};
+
 useEffect(() => {
 // Check initial session
 supabase.auth.getSession().then(({ data: { session } }) => {
@@ -27,10 +43,18 @@ const signIn = async (email: string, password: string) => {
 console.log('Tentando login com:', email);
 const { error, data } = await supabase.auth.signInWithPassword({ email, password });
 if (error) {
-console.error('Erro no login:', error.message);
-throw error;
+  const message = mapAuthError(error.message);
+  console.error('Erro no login:', message);
+  throw new Error(message);
 }
 console.log('Login sucesso:', data.user?.email);
+};
+
+const resetPassword = async (email: string) => {
+  const { error } = await supabase.auth.resetPasswordForEmail(email);
+  if (error) {
+    throw new Error(mapAuthError(error.message));
+  }
 };
 
   const signUp = async (email: string, password: string, fullName: string) => {
@@ -39,7 +63,7 @@ console.log('Login sucesso:', data.user?.email);
       password,
       options: { data: { full_name: fullName, role: 'boss' } },
     });
-    if (error) throw error;
+    if (error) throw new Error(mapAuthError(error.message));
   };
 
   const signOut = async () => {
@@ -47,5 +71,5 @@ console.log('Login sucesso:', data.user?.email);
     setUser(null);
   };
 
-  return { user, loading, signIn, signUp, signOut };
+  return { user, loading, signIn, signUp, signOut, resetPassword };
 }

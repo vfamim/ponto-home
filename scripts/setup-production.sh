@@ -10,9 +10,15 @@ RED='\033[0;31m'
 YELLOW='\033[1;33m'
 NC='\033[0m'
 
-# Supabase config
-SUPABASE_URL="https://cylsqbmtglvdfubbarqe.supabase.co"
-SUPABASE_ANON_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImN5bHNxYm10Z2x2ZGZ1YmJhcnFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDUwOTQyOTUsImV4cCI6MjA2MDY3MDI5NX0.dQfG3qXJ8K9YqJLZ5VqKJxQJ7xQJ8xQJ9xQJ0xQJ1xQ"
+# Supabase config (interactive prompt if not set in environment)
+if [ -z "$SUPABASE_URL" ]; then
+  read -p "Digite a URL do seu Supabase (ex: https://xxxx.supabase.co): " SUPABASE_URL
+fi
+
+if [ -z "$SUPABASE_ANON_KEY" ]; then
+  read -p "Digite a sua Chave Anonima (Anon Key) do Supabase: " SUPABASE_ANON_KEY
+fi
+
 
 echo -e "\n${YELLOW}Step 1: Creating .env files...${NC}"
 

@@ -10,6 +10,12 @@ export interface WorkerSession {
   pin: string;
 }
 
+interface VerifyPinRow {
+  user_id: string;
+  full_name: string;
+  boss_id: string;
+}
+
 export async function signInWithPin(pin: string): Promise<WorkerSession> {
   console.log('📡 [AUTH] Tentando conectar no Supabase com PIN:', pin);
 
@@ -25,7 +31,7 @@ export async function signInWithPin(pin: string): Promise<WorkerSession> {
       throw new Error(error.message);
     }
 
-    const result = data as any[];
+    const result = data as VerifyPinRow[] | null;
 
     if (!result || result.length === 0) {
       console.error('❌ [AUTH] PIN Inválido ou retorno vazio:', result);
@@ -46,10 +52,10 @@ export async function signInWithPin(pin: string): Promise<WorkerSession> {
     await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(session));
     
     return session;
-  } catch (err: any) {
-    console.error('🔴 [AUTH] Erro fatal no signInWithPin:', err);
-    throw err;
-  }
+    } catch (err: unknown) {
+      console.error('🔴 [AUTH] Erro fatal no signInWithPin:', err);
+      throw err;
+    }
 }
 
 export async function getSession(): Promise<WorkerSession | null> {

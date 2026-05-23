@@ -49,8 +49,9 @@ export default function ClockScreen() {
 
       Alert.alert('Sucesso', 'Ponto registrado com GPS com sucesso!');
       router.replace('/');
-    } catch (error: any) {
-      Alert.alert('Erro', error?.message || 'Falha ao registrar ponto');
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Falha ao registrar ponto';
+      Alert.alert('Erro', message);
       setScanned(false);
     } finally {
       setSubmitting(false);
