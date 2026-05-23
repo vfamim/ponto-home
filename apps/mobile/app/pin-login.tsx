@@ -25,10 +25,11 @@ export default function PinLoginScreen() {
       console.log('🟢 [LOGIN] Sucesso! Tentando navegar...');
       await new Promise(resolve => setTimeout(resolve, 100));
       router.replace('/');
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Erro desconhecido';
       console.error('🔴 [LOGIN] ERRO FATAL:', err);
-      Alert.alert('Erro no Login', err.message || 'Erro desconhecido');
-      setError(err.message || 'PIN invalido');
+      Alert.alert('Erro no Login', message);
+      setError(message || 'PIN invalido');
     } finally {
       setLoading(false);
     }

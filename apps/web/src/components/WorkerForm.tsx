@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { supabase } from '@/lib/supabase';
 
 interface WorkerFormProps {
   onSubmit: (data: { full_name: string; pin_code: string; phone: string }) => Promise<void>;
@@ -10,7 +9,6 @@ export function WorkerForm({ onSubmit, onCancel }: WorkerFormProps) {
   const [fullName, setFullName] = useState('');
   const [pinCode, setPinCode] = useState('');
   const [phone, setPhone] = useState('');
-  const [photo, setPhoto] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -21,8 +19,9 @@ export function WorkerForm({ onSubmit, onCancel }: WorkerFormProps) {
 
     try {
       await onSubmit({ full_name: fullName, pin_code: pinCode, phone });
-    } catch (err: any) {
-      setError(err.message || 'Erro ao criar funcionario');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Erro ao criar funcionario';
+      setError(message);
     } finally {
       setLoading(false);
     }
@@ -75,7 +74,6 @@ export function WorkerForm({ onSubmit, onCancel }: WorkerFormProps) {
         <input
           type="file"
           accept="image/*"
-          onChange={(e) => setPhoto(e.target.files?.[0] ?? null)}
           className="w-full"
         />
       </div>

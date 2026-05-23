@@ -22,7 +22,7 @@ Os arquivos `.env` já foram criados automaticamente com as chaves do Supabase:
 - ✅ `apps/web/.env`
 - ✅ `apps/mobile/.env`
 
-**Projeto Supabase:** `https://cylsqbmtglvdfubbarqe.supabase.co`
+**Projeto Supabase:** `https://your-project-ref.supabase.co`
 
 ---
 
@@ -32,7 +32,7 @@ Os arquivos `.env` já foram criados automaticamente com as chaves do Supabase:
 
 ```bash
 # Via Supabase Dashboard:
-# 1. Acesse: https://cylsqbmtglvdfubbarqe.supabase.co
+# 1. Acesse: https://your-project-ref.supabase.co
 # 2. Storage → New bucket
 # 3. Nome: time-photos
 # 4. Public: false (privado)
@@ -67,14 +67,14 @@ npm install -g supabase
 supabase login
 
 # Link ao projeto:
-supabase link --project-ref cylsqbmtglvdfubbarqe
+supabase link --project-ref your-project-ref
 
 # Deploy:
 supabase functions deploy create-worker
 ```
 
 **Alternativa via Dashboard:**
-1. Acesse: https://cylsqbmtglvdfubbarqe.supabase.co
+1. Acesse: https://your-project-ref.supabase.co
 2. Edge Functions → Create new function
 3. Upload do arquivo: `supabase/functions/create-worker/index.ts`
 
@@ -193,7 +193,7 @@ vercel --prod
 - Install Command: `pnpm install`
 
 **Variáveis de ambiente (Vercel):**
-- `VITE_SUPABASE_URL`: `https://cylsqbmtglvdfubbarqe.supabase.co`
+- `VITE_SUPABASE_URL`: `https://your-project-ref.supabase.co`
 - `VITE_SUPABASE_ANON_KEY`: (sua chave)
 
 ---
@@ -251,7 +251,7 @@ pnpm build:web        # Build web production
 ## 📞 Suporte
 
 - **Docs:** `/docs/` (pasta docs no projeto)
-- **Supabase:** https://cylsqbmtglvdfubbarqe.supabase.co
+- **Supabase:** https://your-project-ref.supabase.co
 - **Logs:** Supabase Dashboard → Logs
 
 ---

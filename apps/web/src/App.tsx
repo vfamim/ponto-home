@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Link, NavLink, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, NavLink } from 'react-router-dom';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
 import { useAuth } from '@/hooks/useAuth';
 import LoginPage from '@/pages/Login';
@@ -6,9 +6,12 @@ import DashboardPage from '@/pages/Dashboard';
 import WorkersPage from '@/pages/Workers';
 import TimeLogsPage from '@/pages/TimeLogs';
 import SettingsPage from '@/pages/Settings';
+import WorkerPinLogin from '@/pages/WorkerPinLogin';
+import WorkerHome from '@/pages/WorkerHome';
+import WorkerClock from '@/pages/WorkerClock';
 
 function AppLayout() {
-  const { user, signOut } = useAuth();
+  const { signOut } = useAuth();
 
   const navLink = (to: string, label: string) => (
     <NavLink
@@ -69,7 +72,12 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+        {/* Rotas Publicas dos Funcionarios */}
+        <Route path="/worker" element={<WorkerPinLogin />} />
+        <Route path="/worker/home" element={<WorkerHome />} />
+        <Route path="/worker/clock" element={<WorkerClock />} />
       </Routes>
     </BrowserRouter>
   );
 }
+
