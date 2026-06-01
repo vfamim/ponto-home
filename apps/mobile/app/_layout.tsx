@@ -3,7 +3,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { View, ActivityIndicator } from 'react-native';
 
 export default function RootLayout() {
-  const { session, loading } = useAuth();
+  const { loading } = useAuth();
 
   if (loading) {
     return (
@@ -14,15 +14,11 @@ export default function RootLayout() {
   }
 
   return (
-    <Stack>
-      {!session ? (
-        <Stack.Screen name="pin-login" options={{ title: 'Login' }} />
-      ) : (
-        <>
-          <Stack.Screen name="index" options={{ title: 'Ponto Home' }} />
-          <Stack.Screen name="clock-screen" options={{ title: 'Registro' }} />
-        </>
-      )}
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="index" />
+      <Stack.Screen name="pin-login" />
+      <Stack.Screen name="clock-screen" />
     </Stack>
   );
 }
+

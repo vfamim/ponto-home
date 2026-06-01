@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, NavLink } from 'react-router-dom';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
 import { useAuth } from '@/hooks/useAuth';
+import WelcomePage from '@/pages/Welcome';
 import LoginPage from '@/pages/Login';
 import DashboardPage from '@/pages/Dashboard';
 import WorkersPage from '@/pages/Workers';
@@ -16,6 +17,7 @@ function AppLayout() {
   const navLink = (to: string, label: string) => (
     <NavLink
       to={to}
+      end={to === '/admin'}
       className={({ isActive }) =>
         `px-3 py-2 rounded-lg text-sm font-medium ${
           isActive ? 'bg-green-700 text-white' : 'text-gray-600 hover:bg-gray-100'
@@ -34,10 +36,10 @@ function AppLayout() {
             <span className="text-xl font-bold text-green-700">Ponto Home</span>
           </div>
           <div className="flex items-center gap-2">
-            {navLink('/', 'Painel')}
-            {navLink('/workers', 'Funcionarios')}
-            {navLink('/time-logs', 'Registros')}
-            {navLink('/settings', 'Configuracoes')}
+            {navLink('/admin', 'Painel')}
+            {navLink('/admin/workers', 'Funcionarios')}
+            {navLink('/admin/time-logs', 'Registros')}
+            {navLink('/admin/settings', 'Configuracoes')}
             <button
               onClick={signOut}
               className="ml-4 text-sm text-red-600 hover:text-red-800 font-medium"
@@ -63,9 +65,10 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="/" element={<WelcomePage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route
-          path="/*"
+          path="/admin/*"
           element={
             <ProtectedRoute>
               <AppLayout />
@@ -80,4 +83,5 @@ export default function App() {
     </BrowserRouter>
   );
 }
+
 

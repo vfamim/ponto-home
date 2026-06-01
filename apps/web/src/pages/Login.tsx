@@ -10,7 +10,7 @@ const navigate = useNavigate();
 // Redireciona se já estiver logado
 useEffect(() => {
 if (user) {
-  navigate('/', { replace: true });
+  navigate('/admin', { replace: true });
 }
 }, [user, navigate]);
   const [email, setEmail] = useState('');
