@@ -10,20 +10,23 @@ export default function WorkersPage() {
   if (loading) {
     return (
       <div className="flex justify-center py-12">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-green-700" />
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-400" />
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <h1 className="text-2xl font-bold">Funcionarios</h1>
+    <div className="space-y-8">
+      <div className="flex justify-between items-end">
+        <div>
+          <h1 className="text-3xl font-extrabold tracking-tight text-white">Colaboradores</h1>
+          <p className="text-slate-400 text-sm mt-1">Gerencie os perfis, senhas e PINs rápidos dos colaboradores.</p>
+        </div>
         <button
           onClick={() => setShowForm(!showForm)}
-          className="bg-green-700 text-white px-4 py-2 rounded-lg hover:bg-green-800 font-semibold"
+          className="bg-emerald-400 hover:bg-emerald-555 text-slate-950 px-5 py-2.5 rounded-xl transition-colors font-bold text-sm shadow-md shadow-emerald-400/10 cursor-pointer"
         >
-          {showForm ? 'Cancelar' : 'Novo Funcionario'}
+          {showForm ? 'Cancelar' : 'Novo Colaborador'}
         </button>
       </div>
 
@@ -34,9 +37,10 @@ export default function WorkersPage() {
         />
       )}
 
-      <div className="bg-white rounded-xl shadow">
+      <div className="bg-slate-900/40 border border-slate-800/80 rounded-2xl overflow-hidden shadow-sm">
         <WorkerTable workers={workers} onToggleActive={toggleWorkerActive} />
       </div>
     </div>
   );
 }
+

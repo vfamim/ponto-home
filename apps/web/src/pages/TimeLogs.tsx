@@ -15,10 +15,13 @@ export default function TimeLogsPage() {
   });
 
   return (
-    <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Registros de Ponto</h1>
+    <div className="space-y-8">
+      <div>
+        <h1 className="text-3xl font-extrabold tracking-tight text-white">Registros de Ponto</h1>
+        <p className="text-slate-400 text-sm mt-1">Monitore e filtre o histórico de batidas de ponto dos colaboradores.</p>
+      </div>
 
-      <div className="flex flex-wrap gap-4 items-end bg-white p-4 rounded-xl shadow">
+      <div className="flex flex-wrap gap-5 items-end bg-slate-900/50 border border-slate-800/80 p-5 rounded-2xl shadow-lg">
         <DateRangePicker
           dateFrom={dateFrom}
           dateTo={dateTo}
@@ -26,29 +29,32 @@ export default function TimeLogsPage() {
           onDateToChange={setDateTo}
         />
 
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Tipo</label>
+        <div className="flex flex-col">
+          <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Tipo</label>
           <select
             value={logType}
             onChange={(e) => setLogType(e.target.value)}
-            className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-green-500 focus:border-transparent"
+            className="bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-200 focus:ring-2 focus:ring-emerald-500/30 focus:border-transparent focus:outline-none transition-all cursor-pointer min-w-[160px]"
           >
             <option value="">Todos</option>
             <option value="clock_in">Entrada</option>
-            <option value="clock_out">Saida</option>
-            <option value="lunch_start">Almoco Inicio</option>
-            <option value="lunch_end">Almoco Fim</option>
+            <option value="clock_out">Saída</option>
+            <option value="lunch_start">Almoço Início</option>
+            <option value="lunch_end">Almoço Fim</option>
           </select>
         </div>
       </div>
 
       {loading ? (
         <div className="flex justify-center py-12">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-green-700" />
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-400" />
         </div>
       ) : (
-        <TimeLogTable logs={logs} onExportCsv={exportCsv} />
+        <div className="bg-slate-900/40 border border-slate-800/80 rounded-2xl overflow-hidden shadow-sm">
+          <TimeLogTable logs={logs} onExportCsv={exportCsv} />
+        </div>
       )}
     </div>
   );
 }
+

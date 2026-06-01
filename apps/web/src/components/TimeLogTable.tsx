@@ -19,50 +19,50 @@ export function TimeLogTable({ logs, onExportCsv }: TimeLogTableProps) {
 
   return (
     <div>
-      <div className="flex justify-between items-center mb-4">
-        <h2 className="text-xl font-bold text-gray-900">Registros de Ponto</h2>
+      <div className="flex justify-between items-center mb-6 px-6 pt-5">
+        <h2 className="text-xl font-bold text-white">Lista de Registros</h2>
         <button
           onClick={onExportCsv}
-          className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 text-sm font-semibold"
+          className="bg-emerald-400 hover:bg-emerald-555 text-slate-950 px-4 py-2.5 rounded-xl font-extrabold text-xs shadow-md shadow-emerald-400/5 transition-all cursor-pointer"
         >
           Exportar CSV
         </button>
       </div>
 
-      <div className="overflow-x-auto bg-white rounded-xl shadow">
-        <table className="min-w-full divide-y divide-gray-200">
-          <thead className="bg-gray-50">
+      <div className="overflow-x-auto bg-slate-900/20 border-t border-slate-800">
+        <table className="min-w-full divide-y divide-slate-800">
+          <thead className="bg-slate-900/60">
             <tr>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Funcionario</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Tipo</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Data/Hora</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Fonte</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Foto</th>
+              <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">Colaborador ID</th>
+              <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">Tipo</th>
+              <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">Data/Hora</th>
+              <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">Fonte</th>
+              <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">Foto / Status</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-200">
+          <tbody className="divide-y divide-slate-800/80 bg-slate-900/10">
             {logs.map((log) => (
-              <tr key={log.id}>
-                <td className="px-6 py-4 text-sm text-gray-900 font-mono">{log.worker_id.slice(0, 8)}...</td>
-                <td className="px-6 py-4 text-sm">
-                  <span className="px-2 py-1 rounded-full text-xs font-semibold bg-gray-100">
+              <tr key={log.id} className="hover:bg-slate-800/10 transition-colors">
+                <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-350 font-mono">{log.worker_id.slice(0, 8)}...</td>
+                <td className="px-6 py-4 whitespace-nowrap text-sm">
+                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-slate-800 border border-slate-700/80 text-slate-300">
                     {LOG_TYPE_LABELS[log.log_type]}
                   </span>
                 </td>
-                <td className="px-6 py-4 text-sm text-gray-500">
+                <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-400">
                   {new Date(log.logged_at).toLocaleString('pt-BR')}
                 </td>
-                <td className="px-6 py-4 text-sm text-gray-500">{log.log_source}</td>
-                <td className="px-6 py-4 text-sm">
+                <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-400 uppercase tracking-wider font-bold text-xs">{log.log_source}</td>
+                <td className="px-6 py-4 whitespace-nowrap text-sm">
                   {log.photo_path ? (
                     <button
                       onClick={() => viewPhoto(log.photo_path!)}
-                      className="text-blue-600 hover:text-blue-800 underline"
+                      className="text-emerald-400 hover:text-emerald-300 underline font-bold cursor-pointer transition-colors"
                     >
                       Ver foto
                     </button>
                   ) : (
-                    <span className="text-gray-400">Sem foto</span>
+                    <span className="text-slate-500 text-xs italic">Sem foto (GPS)</span>
                   )}
                 </td>
               </tr>
@@ -70,7 +70,7 @@ export function TimeLogTable({ logs, onExportCsv }: TimeLogTableProps) {
           </tbody>
         </table>
         {logs.length === 0 && (
-          <div className="text-center py-12 text-gray-500">Nenhum registro encontrado</div>
+          <div className="text-center py-16 text-slate-500 font-medium">Nenhum registro de ponto encontrado</div>
         )}
       </div>
 
@@ -78,3 +78,4 @@ export function TimeLogTable({ logs, onExportCsv }: TimeLogTableProps) {
     </div>
   );
 }
+

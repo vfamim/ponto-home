@@ -25,52 +25,52 @@ export function WorkerTable({ workers, onToggleActive }: WorkerTableProps) {
 
   return (
     <div className="overflow-x-auto">
-      <table className="min-w-full divide-y divide-gray-200">
-        <thead className="bg-gray-50">
+      <table className="min-w-full divide-y divide-slate-800 bg-slate-900/20">
+        <thead className="bg-slate-900/60">
           <tr>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Foto</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Nome</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">PIN</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Telefone</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Acoes</th>
+            <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">Foto</th>
+            <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">Nome</th>
+            <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">PIN</th>
+            <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">Telefone</th>
+            <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">Status</th>
+            <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">Ações</th>
           </tr>
         </thead>
-        <tbody className="bg-white divide-y divide-gray-200">
+        <tbody className="divide-y divide-slate-800/80 bg-slate-900/10">
           {workers.map((worker) => {
             getPhotoUrl(worker);
             return (
-              <tr key={worker.id} className={!worker.active ? 'opacity-50' : ''}>
-                <td className="px-6 py-4">
+              <tr key={worker.id} className={`transition-colors hover:bg-slate-800/20 ${!worker.active ? 'opacity-40' : ''}`}>
+                <td className="px-6 py-4 whitespace-nowrap">
                   {photoUrl[worker.id] ? (
-                    <img src={photoUrl[worker.id]} alt={worker.full_name} className="w-10 h-10 rounded-full object-cover" />
+                    <img src={photoUrl[worker.id]} alt={worker.full_name} className="w-10 h-10 rounded-full object-cover border border-slate-800" />
                   ) : (
-                    <div className="w-10 h-10 rounded-full bg-gray-300 flex items-center justify-center text-white text-sm font-bold">
+                    <div className="w-10 h-10 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-slate-200 text-sm font-bold">
                       {worker.full_name.charAt(0)}
                     </div>
                   )}
                 </td>
-                <td className="px-6 py-4 text-sm font-medium text-gray-900">{worker.full_name}</td>
-                <td className="px-6 py-4 text-sm text-gray-500 font-mono">{worker.pin_code ?? '—'}</td>
-                <td className="px-6 py-4 text-sm text-gray-500">{worker.phone ?? '—'}</td>
-                <td className="px-6 py-4">
+                <td className="px-6 py-4 whitespace-nowrap text-sm font-bold text-white">{worker.full_name}</td>
+                <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-400 font-mono tracking-wider">{worker.pin_code ?? '—'}</td>
+                <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-400">{worker.phone ?? '—'}</td>
+                <td className="px-6 py-4 whitespace-nowrap">
                   <span
-                    className={`px-2 py-1 text-xs rounded-full font-semibold ${
+                    className={`px-3 py-1 text-xs rounded-full font-bold border ${
                       worker.active
-                        ? 'bg-green-100 text-green-800'
-                        : 'bg-red-100 text-red-800'
+                        ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                        : 'bg-slate-800 text-slate-400 border border-slate-700'
                     }`}
                   >
                     {worker.active ? 'Ativo' : 'Inativo'}
                   </span>
                 </td>
-                <td className="px-6 py-4">
+                <td className="px-6 py-4 whitespace-nowrap">
                   <button
                     onClick={() => onToggleActive(worker.id, !worker.active)}
-                    className={`text-sm px-3 py-1 rounded ${
+                    className={`text-xs font-bold px-3 py-1.5 rounded-lg border transition-all cursor-pointer ${
                       worker.active
-                        ? 'bg-red-50 text-red-600 hover:bg-red-100'
-                        : 'bg-green-50 text-green-600 hover:bg-green-100'
+                        ? 'text-rose-400 hover:bg-rose-500/10 border-rose-500/20'
+                        : 'text-emerald-450 hover:bg-emerald-500/10 border-emerald-500/20'
                     }`}
                   >
                     {worker.active ? 'Desativar' : 'Ativar'}
@@ -82,8 +82,9 @@ export function WorkerTable({ workers, onToggleActive }: WorkerTableProps) {
         </tbody>
       </table>
       {workers.length === 0 && (
-        <div className="text-center py-12 text-gray-500">Nenhum funcionario cadastrado</div>
+        <div className="text-center py-16 text-slate-500 font-medium">Nenhum colaborador cadastrado</div>
       )}
     </div>
   );
 }
+
