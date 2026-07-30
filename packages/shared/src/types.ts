@@ -31,6 +31,7 @@ export interface TimeLog {
   location_captured_at: string | null;
   photo_path: string | null;
   photo_skipped_reason: string | null;
+  notes?: string | null;
   synced: boolean;
   created_at: string;
 }

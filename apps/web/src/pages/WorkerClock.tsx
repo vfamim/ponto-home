@@ -22,6 +22,7 @@ export default function WorkerClock() {
   const [step, setStep] = useState<'scanning' | 'gps' | 'saving' | 'success' | 'error'>('scanning');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [countdown, setCountdown] = useState(3);
+  const [notes, setNotes] = useState('');
 
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const cameraContainerId = 'qr-reader';
@@ -192,7 +193,8 @@ export default function WorkerClock() {
         input_location_latitude: data.lat,
         input_location_longitude: data.lng,
         input_location_accuracy_meters: data.acc,
-        input_location_captured_at: data.time
+        input_location_captured_at: data.time,
+        input_notes: notes.trim() || null
       });
 
       if (rpcError) {
@@ -283,6 +285,23 @@ export default function WorkerClock() {
                   </div>
                 </div>
               )}
+            </div>
+
+            {/* Campo Opcional de Observação / Justificativa */}
+            <div className="w-full max-w-xs text-left">
+              <label htmlFor="clock-notes" className="block text-xs font-bold text-slate-400 mb-1.5 uppercase tracking-wider flex items-center justify-between">
+                <span>Observação / Justificativa</span>
+                <span className="text-[10px] text-slate-500 font-normal lowercase">(opcional)</span>
+              </label>
+              <input
+                id="clock-notes"
+                type="text"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Ex: Trânsito, consulta médica, justificativa..."
+                maxLength={150}
+                className="w-full bg-slate-900/90 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500/50 transition-all shadow-inner"
+              />
             </div>
           </div>
         )}

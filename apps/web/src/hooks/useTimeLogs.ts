@@ -57,9 +57,9 @@ export function useTimeLogs(params: UseTimeLogsParams = {}) {
   };
 
   const exportCsv = () => {
-    const headers = ['worker_id', 'log_type', 'log_source', 'logged_at', 'qr_code_value', 'photo_path'];
+    const headers = ['worker_id', 'log_type', 'log_source', 'logged_at', 'qr_code_value', 'notes', 'photo_path'];
     const rows = logs.map((log) =>
-      [log.worker_id, log.log_type, log.log_source, log.logged_at, log.qr_code_value, log.photo_path ?? ''].join(',')
+      [log.worker_id, log.log_type, log.log_source, log.logged_at, log.qr_code_value, log.notes ? `"${log.notes.replace(/"/g, '""')}"` : '', log.photo_path ?? ''].join(',')
     );
     const csv = [headers.join(','), ...rows].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });

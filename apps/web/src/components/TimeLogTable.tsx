@@ -37,6 +37,7 @@ export function TimeLogTable({ logs, onExportCsv }: TimeLogTableProps) {
               <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">Tipo</th>
               <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">Data/Hora</th>
               <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">Fonte</th>
+              <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">Observação / Justificativa</th>
               <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">Foto / Status</th>
             </tr>
           </thead>
@@ -53,6 +54,15 @@ export function TimeLogTable({ logs, onExportCsv }: TimeLogTableProps) {
                   {new Date(log.logged_at).toLocaleString('pt-BR')}
                 </td>
                 <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-400 uppercase tracking-wider font-bold text-xs">{log.log_source}</td>
+                <td className="px-6 py-4 text-sm text-slate-300 max-w-xs truncate">
+                  {log.notes ? (
+                    <span className="bg-slate-800/80 border border-slate-700/60 rounded-lg px-2.5 py-1 text-xs text-amber-300/90 font-medium inline-block">
+                      💬 {log.notes}
+                    </span>
+                  ) : (
+                    <span className="text-slate-600 text-xs italic">-</span>
+                  )}
+                </td>
                 <td className="px-6 py-4 whitespace-nowrap text-sm">
                   {log.photo_path ? (
                     <button
