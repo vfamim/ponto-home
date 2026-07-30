@@ -27,10 +27,22 @@ export function useWorkers() {
   }, [fetchWorkers]);
 
   const createWorker = async (worker: { full_name: string; pin_code: string; phone?: string }) => {
-    const { error } = await supabase.functions.invoke('create-worker', {
-      body: worker,
+    // Tenta primeiro a funcao RPC direta no banco
+    const { error: rpcError } = await supabase.rpc('create_worker_profile', {
+      input_full_name: worker.full_name,
+      input_pin_code: worker.pin_code,
+      input_phone: worker.phone || null,
     });
-    if (error) throw error;
+
+    if (rpcError) {
+      console.warn('RPC create_worker_profile unavailable or failed, trying edge function:', rpcError.message);
+      // Fallback para a Edge Function caso a RPC nao esteja criada
+      const { error: fnError } = await supabase.functions.invoke('create-worker', {
+        body: worker,
+      });
+      if (fnError) throw fnError;
+    }
+
     await fetchWorkers();
   };
 
