@@ -42,3 +42,7 @@ apps/mobile/android
 .agents
 opencode.json
 .opencode.json
+cache
+__pycache__/
+*.pyc
+

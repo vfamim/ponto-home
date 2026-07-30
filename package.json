@@ -4,7 +4,6 @@
   "private": true,
   "description": "Android time-tracking application for domestic staff with boss dashboard",
   "scripts": {
-    "dev:mobile": "pnpm --filter ./apps/mobile dev",
     "dev:web": "pnpm --filter ./apps/web dev",
     "build:web": "pnpm --filter ./apps/web build",
     "lint": "pnpm -r run lint",

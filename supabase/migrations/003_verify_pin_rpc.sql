@@ -1,6 +1,9 @@
 CREATE OR REPLACE FUNCTION public.verify_pin(input_pin TEXT)
 RETURNS TABLE(user_id UUID, full_name TEXT, boss_id UUID)
-LANGUAGE plpgsql SECURITY DEFINER AS $$
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
 DECLARE
     attempt_key TEXT := 'pin_attempts_' || input_pin;
     attempts INT;

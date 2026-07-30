@@ -35,6 +35,9 @@ CREATE TABLE IF NOT EXISTS public.time_logs (
     photo_skipped_reason TEXT,
     qr_code_value TEXT NOT NULL,
     photo_path TEXT,
+    synced BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 CREATE INDEX IF NOT EXISTS idx_time_logs_worker_date
     ON public.time_logs(worker_id, DATE(logged_at));

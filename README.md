@@ -33,10 +33,11 @@ Para colocar o seu próprio sistema de ponto eletrônico residencial no ar, siga
 ### 1. Banco de Dados (Supabase)
 1. Crie uma conta gratuita em **[https://supabase.com](https://supabase.com)** e crie um novo projeto.
 2. Acesse a aba **SQL Editor** no painel do Supabase.
-3. Crie uma nova query, copie os códigos SQL localizados em `supabase/migrations/` (na ordem do arquivo `001` ao `007`) e execute-os no editor. Isso criará:
+3. Crie uma nova query, copie os códigos SQL localizados em `supabase/migrations/` (na ordem do arquivo `001` ao `008`) e execute-os no editor. Isso criará:
    * As tabelas necessárias (`profiles`, `time_logs`, `app_config`).
    * As políticas de segurança e RLS (Row Level Security).
    * As funções RPC seguras de validação de PIN (`verify_pin` e `register_time_log_by_pin`).
+   * A camada read-only de observabilidade para Jaime (`jaime_attendance_report` e views `jaime_*`).
 
 ### 2. Configurar Variáveis de Ambiente (.env)
 Na raiz do projeto, execute o script interativo de configuração:
