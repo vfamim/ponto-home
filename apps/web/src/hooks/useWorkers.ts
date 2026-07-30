@@ -35,12 +35,18 @@ export function useWorkers() {
     });
 
     if (rpcError) {
-      console.warn('RPC create_worker_profile unavailable or failed, trying edge function:', rpcError.message);
-      // Fallback para a Edge Function caso a RPC nao esteja criada
+      console.warn('RPC create_worker_profile unavailable or failed:', rpcError.message);
+      // Tenta fallback para a Edge Function caso a RPC nao esteja criada
       const { error: fnError } = await supabase.functions.invoke('create-worker', {
         body: worker,
       });
-      if (fnError) throw fnError;
+
+      if (fnError) {
+        if (rpcError.message.includes('Could not find the function') || rpcError.code === 'PGRST202') {
+          throw new Error('A função do banco de dados (create_worker_profile) ainda não foi criada no Supabase SQL Editor. Por favor, rode o script SQL no Supabase.');
+        }
+        throw new Error(rpcError.message || fnError.message);
+      }
     }
 
     await fetchWorkers();
