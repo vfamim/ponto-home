@@ -8,6 +8,7 @@ import {
   handleRpcMessage,
   parseListInput,
   parseRegisterInput,
+  routeOf,
   sha256Hex,
   type Backend,
   type RegisterInput,
@@ -33,6 +34,16 @@ function fakeBackend(overrides: Partial<Backend> = {}) {
     ...overrides,
   };
   return { backend, calls };
+}
+
+function rest(method: string, path: string, body?: unknown, token: string | null = TOKEN) {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return new Request(`https://example.test/functions/v1/ponto-mcp${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
 }
 
 function post(body: unknown, token: string | null = TOKEN) {
@@ -209,4 +220,47 @@ test('HTTP: lote devolve lista', async () => {
   const body = await res.json();
   assert.ok(Array.isArray(body));
   assert.equal(body.length, 2);
+});
+
+test('routeOf pega o caminho depois de /ponto-mcp', () => {
+  assert.equal(routeOf('https://x.supabase.co/functions/v1/ponto-mcp'), '');
+  assert.equal(routeOf('https://x.supabase.co/functions/v1/ponto-mcp/'), '');
+  assert.equal(routeOf('https://x.supabase.co/functions/v1/ponto-mcp/mcp'), '/mcp');
+  assert.equal(routeOf('https://x.supabase.co/functions/v1/ponto-mcp/api/batidas?from=2026-12-01'), '/api/batidas');
+});
+
+test('REST: registrar batida pelo POST /api/batidas', async () => {
+  const { backend, calls } = fakeBackend();
+  const res = await handleHttp(rest('POST', '/api/batidas', { log_type: 'clock_in', qr_code_value: 'CASA_1', latitude: -9.39, longitude: -40.5 }), backend);
+  assert.equal(res.status, 201);
+  assert.equal((await res.json()).log_type, 'clock_in');
+  assert.equal(calls.at(-1)?.fn, 'register');
+});
+
+test('REST: formato errado da 400 e regra do banco da 422', async () => {
+  const { backend } = fakeBackend({
+    async registerTimeLog() { throw new BackendError('QR Code nao reconhecido'); },
+  });
+  assert.equal((await handleHttp(rest('POST', '/api/batidas', { log_type: 'x', qr_code_value: 'Q' }), backend)).status, 400);
+  const res = await handleHttp(rest('POST', '/api/batidas', { log_type: 'clock_out', qr_code_value: 'ERRADO' }), backend);
+  assert.equal(res.status, 422);
+  assert.equal((await res.json()).error, 'QR Code nao reconhecido');
+});
+
+test('REST: consultar batidas e quem sou eu', async () => {
+  const { backend, calls } = fakeBackend();
+  const list = await handleHttp(rest('GET', '/api/batidas?from=2026-12-01&to=2026-12-22'), backend);
+  assert.equal(list.status, 200);
+  assert.deepEqual(calls.at(-1)?.input, { from: '2026-12-01', to: '2026-12-22' });
+  const eu = await handleHttp(rest('GET', '/api/eu'), backend);
+  assert.equal((await eu.json()).worker_name, 'Maria');
+  assert.equal((await handleHttp(rest('GET', '/api/batidas?from=ontem'), backend)).status, 400);
+});
+
+test('REST: sem chave da 401 e rota desconhecida da 404', async () => {
+  const { backend, calls } = fakeBackend();
+  assert.equal((await handleHttp(rest('GET', '/api/eu', undefined, null), backend)).status, 401);
+  assert.equal(calls.length, 0);
+  assert.equal((await handleHttp(rest('DELETE', '/api/batidas'), backend)).status, 404);
+  assert.equal((await handleHttp(rest('GET', '/outra'), backend)).status, 404);
 });

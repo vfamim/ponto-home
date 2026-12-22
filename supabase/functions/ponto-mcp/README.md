@@ -58,18 +58,31 @@ SELECT public.revoke_agent_token('<id da chave>');
 
 ## Conectar no Muse
 
-Pelo que se le em guias de terceiros (nao conferido no app), o Muse adiciona
-servidores MCP remotos por "streamable HTTP" e pede o cabecalho de
-autenticacao num campo seguro. No Muse do funcionario:
+O Muse foi lancado no Brasil em 3 de dezembro de 2026, inclusive no WhatsApp,
+para maiores de 18 anos. A ajuda da Meta diz que da para pedir um conector
+personalizado conversando com o Muse, e que as credenciais ficam no cofre
+seguro dele. A Meta nao documenta MCP no app; guias de terceiros dizem que o
+Muse monta o cliente sozinho. Por isso a funcao fala os dois jeitos:
 
-1. Pedir para adicionar uma integracao/conector MCP personalizado.
-2. URL: a do conector acima.
-3. Autenticacao: cabecalho `Authorization: Bearer <chave do funcionario>`.
-4. Testar com "quem sou eu no Ponto Home?".
+| Jeito | URL |
+|---|---|
+| Servidor MCP (streamable HTTP) | `https://<project-ref>.supabase.co/functions/v1/ponto-mcp` |
+| API REST | `GET /api/eu`, `POST /api/batidas`, `GET /api/batidas?from=AAAA-MM-DD&to=AAAA-MM-DD` |
 
-Pontos a confirmar antes de levar para as casas: se conectores personalizados
-funcionam dentro do WhatsApp (e nao so no app do Muse), se o Muse esta
-disponivel no Brasil e se ele repassa a localizacao compartilhada no WhatsApp.
+Os dois usam o cabecalho `Authorization: Bearer <chave da funcionaria>`.
+Erros da API: 400 formato errado, 401 chave invalida, 422 regra do banco
+(ex.: QR nao reconhecido).
+
+No Muse de cada funcionaria (uma vez):
+
+1. Pedir: "Conecte o Ponto Home. E um servidor MCP neste endereco [URL]. Cada
+   chamada precisa do cabecalho Authorization: Bearer com a minha chave.
+   Teste com quem_sou_eu e salve como habilidade."
+2. Colar a chave no pedido seguro de credencial, nunca na conversa.
+3. Na chegada: "cheguei", com a foto do QR e a localizacao atual.
+
+A conferir no teste real: se o Muse no WhatsApp le o texto do QR pela foto e
+se ele repassa a localizacao compartilhada.
 
 ## Testes
 

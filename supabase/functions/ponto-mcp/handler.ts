@@ -330,53 +330,110 @@ const JSON_HEADERS = { 'Content-Type': 'application/json' };
  * Trata uma requisicao HTTP do transporte "streamable HTTP" do MCP, em modo
  * sem estado: cada POST traz uma mensagem (ou lote) e recebe JSON.
  */
-export async function handleHttp(req: Request, backend: Backend): Promise<Response> {
-  if (req.method === 'GET' || req.method === 'DELETE') {
-    // Sem sessao e sem stream do servidor para o cliente.
-    return new Response(null, { status: 405, headers: { Allow: 'POST' } });
-  }
-  if (req.method !== 'POST') {
-    return new Response(null, { status: 405, headers: { Allow: 'POST' } });
-  }
+function jsonResponse(status: number, payload: unknown, extra: Record<string, string> = {}) {
+  return new Response(JSON.stringify(payload), { status, headers: { ...JSON_HEADERS, ...extra } });
+}
 
+/** Caminho depois de /ponto-mcp (ex.: "/api/batidas"); "" para a raiz. */
+export function routeOf(url: string): string {
+  const path = new URL(url).pathname.replace(/\/+$/, '');
+  const at = path.indexOf('/ponto-mcp');
+  return at >= 0 ? path.slice(at + '/ponto-mcp'.length) : path;
+}
+
+async function authenticate(req: Request, backend: Backend): Promise<string | Response> {
   const token = extractToken(req.headers.get('Authorization'));
-  if (!token) {
-    return new Response(JSON.stringify(rpcError(null, -32001, 'Chave de acesso ausente ou invalida')), {
-      status: 401,
-      headers: { ...JSON_HEADERS, 'WWW-Authenticate': 'Bearer realm="ponto-home"' },
-    });
-  }
+  const unauthorized = (message: string) =>
+    jsonResponse(401, rpcError(null, -32001, message), { 'WWW-Authenticate': 'Bearer realm="ponto-home"' });
+  if (!token) return unauthorized('Chave de acesso ausente ou invalida');
   const tokenHash = await sha256Hex(token);
-
   // Confere a chave antes de qualquer coisa: chave revogada nao ve nem a lista de ferramentas.
   try {
     await backend.whoami(tokenHash);
   } catch (err) {
-    if (err instanceof BackendError && err.unauthorized) {
-      return new Response(JSON.stringify(rpcError(null, -32001, err.message)), {
-        status: 401,
-        headers: { ...JSON_HEADERS, 'WWW-Authenticate': 'Bearer realm="ponto-home"' },
-      });
-    }
+    if (err instanceof BackendError && err.unauthorized) return unauthorized(err.message);
     throw err;
   }
+  return tokenHash;
+}
+
+/**
+ * API REST simples, para quando o agente prefere um "conector de API" a um
+ * servidor MCP. Mesmas regras: o banco decide.
+ *   GET  /api/eu                      -> quem_sou_eu
+ *   POST /api/batidas  {log_type,...}  -> registrar_ponto
+ *   GET  /api/batidas?from=&to=       -> consultar_minhas_batidas
+ */
+async function handleRest(req: Request, route: string, backend: Backend, tokenHash: string): Promise<Response> {
+  const fail = (status: number, message: string) => jsonResponse(status, { error: message });
+  try {
+    if (route === '/api/eu' && req.method === 'GET') {
+      return jsonResponse(200, await backend.whoami(tokenHash));
+    }
+    if (route === '/api/batidas' && req.method === 'GET') {
+      const params = new URL(req.url).searchParams;
+      const args: Record<string, unknown> = {};
+      for (const key of ['from', 'to']) {
+        const v = params.get(key);
+        if (v !== null) args[key] = v;
+      }
+      const input = parseListInput(args);
+      if (typeof input === 'string') return fail(400, input);
+      return jsonResponse(200, await backend.listTimeLogs(tokenHash, input));
+    }
+    if (route === '/api/batidas' && req.method === 'POST') {
+      let body: unknown;
+      try {
+        body = await req.json();
+      } catch {
+        return fail(400, 'JSON invalido');
+      }
+      if (body === null || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'Envie um objeto JSON');
+      const input = parseRegisterInput(body as Record<string, unknown>);
+      if (typeof input === 'string') return fail(400, input);
+      return jsonResponse(201, await backend.registerTimeLog(tokenHash, input));
+    }
+  } catch (err) {
+    if (err instanceof BackendError && !err.unauthorized) return fail(422, err.message);
+    throw err;
+  }
+  return fail(404, 'Rota nao encontrada');
+}
+
+/**
+ * Trata uma requisicao HTTP. Na raiz (ou /mcp), o transporte "streamable HTTP"
+ * do MCP, em modo sem estado: cada POST traz uma mensagem (ou lote) e recebe
+ * JSON. Em /api/..., a API REST equivalente.
+ */
+export async function handleHttp(req: Request, backend: Backend): Promise<Response> {
+  const route = routeOf(req.url);
+  const isMcp = route === '' || route === '/mcp';
+
+  if (!isMcp && !route.startsWith('/api/')) {
+    return jsonResponse(404, { error: 'Rota nao encontrada' });
+  }
+
+  if (isMcp && req.method !== 'POST') {
+    // Sem sessao e sem stream do servidor para o cliente.
+    return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+  }
+
+  const auth = await authenticate(req, backend);
+  if (auth instanceof Response) return auth;
+  const tokenHash = auth;
+
+  if (!isMcp) return handleRest(req, route, backend, tokenHash);
 
   let body: unknown;
   try {
     body = await req.json();
   } catch {
-    return new Response(JSON.stringify(rpcError(null, -32700, 'Parse error')), {
-      status: 400,
-      headers: JSON_HEADERS,
-    });
+    return jsonResponse(400, rpcError(null, -32700, 'Parse error'));
   }
 
   const messages = Array.isArray(body) ? body : [body];
   if (messages.length === 0 || messages.length > 20) {
-    return new Response(JSON.stringify(rpcError(null, -32600, 'Invalid Request')), {
-      status: 400,
-      headers: JSON_HEADERS,
-    });
+    return jsonResponse(400, rpcError(null, -32600, 'Invalid Request'));
   }
 
   const responses: object[] = [];
@@ -386,9 +443,8 @@ export async function handleHttp(req: Request, backend: Backend): Promise<Respon
       if (response) responses.push(response);
     } catch (err) {
       if (err instanceof BackendError && err.unauthorized) {
-        return new Response(JSON.stringify(rpcError(null, -32001, err.message)), {
-          status: 401,
-          headers: { ...JSON_HEADERS, 'WWW-Authenticate': 'Bearer realm="ponto-home"' },
+        return jsonResponse(401, rpcError(null, -32001, err.message), {
+          'WWW-Authenticate': 'Bearer realm="ponto-home"',
         });
       }
       throw err;
@@ -398,6 +454,5 @@ export async function handleHttp(req: Request, backend: Backend): Promise<Respon
   if (responses.length === 0) {
     return new Response(null, { status: 202 });
   }
-  const payload = Array.isArray(body) ? responses : responses[0];
-  return new Response(JSON.stringify(payload), { status: 200, headers: JSON_HEADERS });
+  return jsonResponse(200, Array.isArray(body) ? responses : responses[0]);
 }
