@@ -70,6 +70,6 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -q -c "CREATE DATABASE agent_mcp_test"
           psql -v ON_ERROR_STOP=1 -q -d agent_mcp_test -f supabase/tests/agent_mcp_bootstrap.sql
-          psql -v ON_ERROR_STOP=1 -q -d agent_mcp_test -f supabase/migrations/014_agent_mcp_boss_readonly.sql
-          psql -v ON_ERROR_STOP=1 -q -d agent_mcp_test -f supabase/migrations/014_agent_mcp_boss_readonly.sql
+          psql -v ON_ERROR_STOP=1 -q -d agent_mcp_test -f supabase/migrations/014_agent_connector_bosses.sql
+          psql -v ON_ERROR_STOP=1 -q -d agent_mcp_test -f supabase/migrations/014_agent_connector_bosses.sql
           psql -v ON_ERROR_STOP=1 -q -d agent_mcp_test -f supabase/tests/agent_mcp_test.sql

@@ -8,7 +8,11 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 ALTER ROLE service_role BYPASSRLS;
 
 CREATE SCHEMA IF NOT EXISTS auth;
-CREATE TABLE IF NOT EXISTS auth.users (id UUID PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS auth.users (
+  id UUID PRIMARY KEY,
+  instance_id UUID, email TEXT, encrypted_password TEXT, email_confirmed_at TIMESTAMPTZ,
+  raw_user_meta_data JSONB, role TEXT, aud TEXT, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ
+);
 CREATE OR REPLACE FUNCTION auth.uid() RETURNS UUID LANGUAGE sql STABLE AS
 $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
@@ -28,6 +32,20 @@ CREATE TABLE public.profiles (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Igual a migration 001: cria o perfil quando nasce um usuario.
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS TRIGGER AS $$
+BEGIN
+    INSERT INTO public.profiles (id, full_name, role)
+    VALUES (
+        NEW.id,
+        COALESCE(NEW.raw_user_meta_data->>'full_name', 'New User'),
+        COALESCE(NEW.raw_user_meta_data->>'role', 'boss')
+    );
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
 CREATE TABLE public.time_logs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   worker_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -51,6 +69,11 @@ CREATE TABLE public.app_config (
   value JSONB NOT NULL DEFAULT '{}'::jsonb,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE TRIGGER on_auth_user_created
+    AFTER INSERT ON auth.users
+    FOR EACH ROW
+    EXECUTE FUNCTION public.handle_new_user();
+
 INSERT INTO public.app_config (key, value) VALUES ('kitchen_qr_code', '"QR_DE_TESTE"');
 CREATE TABLE public.justifications (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -1,9 +1,13 @@
--- Migration 014: conector de IA (MCP/API) para os responsaveis, so leitura
+-- Migration 014: conector de IA (MCP/API) para os responsaveis
 --
 -- Cada responsavel ("boss") gera uma chave pessoal e a liga no agente de IA
--- dele (ex.: Muse). Com ela, o agente so consegue LER as marcacoes, horas e
--- inconsistencias das funcionarias daquele responsavel. Nada aqui grava
--- batidas: as funcionarias continuam usando o app.
+-- dele (ex.: Muse). Com ela, o agente:
+--   * le as marcacoes, horas e inconsistencias das funcionarias daquele
+--     responsavel (escopo equipe:ler);
+--   * cadastra, desativa e reativa funcionarias desse mesmo responsavel
+--     (escopo equipe:gerenciar).
+-- Nada aqui grava, edita ou apaga batidas: as funcionarias continuam
+-- batendo o ponto no app.
 --   * O banco guarda so o hash SHA-256 da chave.
 --   * As funcoes agent_* so podem ser chamadas pelo service_role (a edge
 --     function ponto-mcp); anon e authenticated nao chamam.
@@ -16,7 +20,8 @@ CREATE TABLE IF NOT EXISTS public.agent_access_tokens (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   boss_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   token_hash TEXT NOT NULL UNIQUE CHECK (token_hash ~ '^[0-9a-f]{64}$'),
-  scope TEXT NOT NULL DEFAULT 'equipe:ler' CHECK (scope IN ('equipe:ler')),
+  scopes TEXT[] NOT NULL DEFAULT ARRAY['equipe:ler', 'equipe:gerenciar']
+    CHECK (scopes <@ ARRAY['equipe:ler', 'equipe:gerenciar'] AND 'equipe:ler' = ANY (scopes)),
   label TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   last_used_at TIMESTAMPTZ,
@@ -41,7 +46,8 @@ CREATE POLICY "Boss views own agent tokens"
 -- ============================================
 CREATE OR REPLACE FUNCTION public.create_agent_token(
   input_label TEXT DEFAULT NULL,
-  input_boss_id UUID DEFAULT NULL
+  input_boss_id UUID DEFAULT NULL,
+  input_can_manage BOOLEAN DEFAULT TRUE
 )
 RETURNS TEXT
 LANGUAGE plpgsql
@@ -74,8 +80,12 @@ BEGIN
   -- "ph_" + 64 caracteres hex. So o hash fica salvo.
   v_token := 'ph_' || encode(gen_random_bytes(32), 'hex');
 
-  INSERT INTO public.agent_access_tokens (boss_id, token_hash, label)
-  VALUES (v_boss_id, encode(digest(v_token, 'sha256'), 'hex'), input_label);
+  INSERT INTO public.agent_access_tokens (boss_id, token_hash, label, scopes)
+  VALUES (
+    v_boss_id, encode(digest(v_token, 'sha256'), 'hex'), input_label,
+    CASE WHEN COALESCE(input_can_manage, TRUE)
+         THEN ARRAY['equipe:ler', 'equipe:gerenciar'] ELSE ARRAY['equipe:ler'] END
+  );
 
   RETURN v_token;
 END;
@@ -101,16 +111,16 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.create_agent_token(TEXT, UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.create_agent_token(TEXT, UUID, BOOLEAN) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.revoke_agent_token(UUID) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.create_agent_token(TEXT, UUID) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.create_agent_token(TEXT, UUID, BOOLEAN) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.revoke_agent_token(UUID) TO authenticated, service_role;
 
 -- ============================================
 -- Uso interno: identificar o responsavel pela chave
 -- ============================================
 CREATE OR REPLACE FUNCTION public.agent_resolve_boss(input_token_hash TEXT)
-RETURNS TABLE(boss_id UUID, full_name TEXT)
+RETURNS TABLE(boss_id UUID, full_name TEXT, scopes TEXT[])
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
@@ -125,7 +135,7 @@ BEGIN
     AND p.id = t.boss_id
     AND p.role = 'boss'
     AND p.active = TRUE
-  RETURNING p.id, p.full_name;
+  RETURNING p.id, p.full_name, t.scopes;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Chave de acesso invalida ou revogada' USING ERRCODE = '28000';
@@ -238,7 +248,10 @@ BEGIN
   SELECT * INTO v_boss FROM public.agent_resolve_boss(input_token_hash);
   RETURN jsonb_build_object(
     'responsavel', v_boss.full_name,
-    'acesso', 'somente leitura',
+    'pode_gerenciar', 'equipe:gerenciar' = ANY (v_boss.scopes),
+    'acesso', CASE WHEN 'equipe:gerenciar' = ANY (v_boss.scopes)
+                   THEN 'consultar e cadastrar ou desativar as proprias funcionarias'
+                   ELSE 'somente consulta' END,
     'fuso', 'America/Recife'
   );
 END;
@@ -418,6 +431,173 @@ BEGIN
 END;
 $$;
 
+-- ============================================
+-- Gerenciar funcionarias (escopo equipe:gerenciar). Nunca toca em batidas.
+-- ============================================
+CREATE OR REPLACE FUNCTION public.agent_require_manage(input_token_hash TEXT)
+RETURNS TABLE(boss_id UUID, full_name TEXT)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_boss RECORD;
+BEGIN
+  SELECT * INTO v_boss FROM public.agent_resolve_boss(input_token_hash);
+  IF NOT ('equipe:gerenciar' = ANY (v_boss.scopes)) THEN
+    RAISE EXCEPTION 'Esta chave so permite consultas' USING ERRCODE = '22023';
+  END IF;
+  boss_id := v_boss.boss_id;
+  full_name := v_boss.full_name;
+  RETURN NEXT;
+END;
+$$;
+
+-- O PIN identifica a funcionaria no app, entao nao pode repetir entre as ativas.
+CREATE OR REPLACE FUNCTION public.agent_pin_in_use(input_pin TEXT, input_except UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE role = 'worker' AND active = TRUE AND pin_code = input_pin
+      AND (input_except IS NULL OR id <> input_except)
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.agent_create_worker(
+  input_token_hash TEXT,
+  input_full_name TEXT,
+  input_pin_code TEXT DEFAULT NULL,
+  input_phone TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, extensions
+AS $$
+DECLARE
+  v_boss RECORD;
+  v_name TEXT := btrim(COALESCE(input_full_name, ''));
+  v_pin TEXT := NULLIF(btrim(COALESCE(input_pin_code, '')), '');
+  v_phone TEXT := NULLIF(btrim(COALESCE(input_phone, '')), '');
+  v_worker_id UUID := gen_random_uuid();
+  v_generated BOOLEAN := FALSE;
+  v_try INT := 0;
+BEGIN
+  SELECT * INTO v_boss FROM public.agent_require_manage(input_token_hash);
+
+  IF length(v_name) < 2 OR length(v_name) > 100 THEN
+    RAISE EXCEPTION 'Nome deve ter entre 2 e 100 caracteres' USING ERRCODE = '22023';
+  END IF;
+  IF v_phone IS NOT NULL AND v_phone !~ '^\+?[0-9 ()-]{8,20}$' THEN
+    RAISE EXCEPTION 'Telefone invalido' USING ERRCODE = '22023';
+  END IF;
+  IF (SELECT count(*) FROM public.profiles
+      WHERE boss_id = v_boss.boss_id AND role = 'worker' AND active = TRUE) >= 20 THEN
+    RAISE EXCEPTION 'Limite de 20 funcionarias ativas por responsavel' USING ERRCODE = '22023';
+  END IF;
+
+  -- Evita cadastro duplicado por repeticao do agente.
+  IF EXISTS (SELECT 1 FROM public.profiles
+             WHERE boss_id = v_boss.boss_id AND role = 'worker' AND active = TRUE
+               AND lower(full_name) = lower(v_name)) THEN
+    RAISE EXCEPTION 'Ja existe uma funcionaria ativa com esse nome' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_pin IS NOT NULL THEN
+    IF v_pin !~ '^\d{4}$' THEN
+      RAISE EXCEPTION 'O PIN deve ter exatamente 4 digitos' USING ERRCODE = '22023';
+    END IF;
+    IF public.agent_pin_in_use(v_pin, NULL) THEN
+      RAISE EXCEPTION 'PIN indisponivel, escolha outro ou deixe o sistema gerar' USING ERRCODE = '22023';
+    END IF;
+  ELSE
+    LOOP
+      v_try := v_try + 1;
+      v_pin := lpad((floor(random() * 10000))::int::text, 4, '0');
+      EXIT WHEN NOT public.agent_pin_in_use(v_pin, NULL);
+      IF v_try >= 200 THEN
+        RAISE EXCEPTION 'Nao foi possivel gerar um PIN livre' USING ERRCODE = '22023';
+      END IF;
+    END LOOP;
+    v_generated := TRUE;
+  END IF;
+
+  -- Mesmo caminho de create_worker_profile (migration 012): usuario interno
+  -- com e-mail falso e senha aleatoria; a trigger handle_new_user cria o perfil.
+  INSERT INTO auth.users (
+    id, instance_id, email, encrypted_password, email_confirmed_at,
+    raw_user_meta_data, role, aud, created_at, updated_at
+  ) VALUES (
+    v_worker_id,
+    '00000000-0000-0000-0000-000000000000',
+    'worker_' || replace(v_worker_id::text, '-', '') || '@ponto-home.internal',
+    crypt(gen_random_uuid()::text, gen_salt('bf')),
+    now(),
+    jsonb_build_object('full_name', v_name, 'role', 'worker'),
+    'authenticated', 'authenticated', now(), now()
+  );
+
+  UPDATE public.profiles
+  SET boss_id = v_boss.boss_id, pin_code = v_pin, phone = v_phone, active = TRUE,
+      full_name = v_name, role = 'worker', updated_at = now()
+  WHERE id = v_worker_id;
+
+  RETURN jsonb_build_object(
+    'funcionaria_id', v_worker_id,
+    'nome', v_name,
+    'pin', v_pin,
+    'pin_gerado_pelo_sistema', v_generated,
+    'aviso', 'Passe o PIN so para a propria funcionaria; com ele ela bate o ponto no app.'
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.agent_set_worker_active(
+  input_token_hash TEXT,
+  input_worker_id UUID,
+  input_active BOOLEAN
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_boss RECORD;
+  v_worker RECORD;
+BEGIN
+  SELECT * INTO v_boss FROM public.agent_require_manage(input_token_hash);
+  IF input_active IS NULL THEN
+    RAISE EXCEPTION 'Informe ativa = true ou false' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT p.id, p.full_name, p.pin_code, p.active INTO v_worker
+  FROM public.profiles p
+  WHERE p.id = input_worker_id AND p.boss_id = v_boss.boss_id AND p.role = 'worker';
+  IF v_worker.id IS NULL THEN
+    RAISE EXCEPTION 'Funcionaria nao encontrada entre as suas' USING ERRCODE = '22023';
+  END IF;
+
+  IF input_active AND NOT v_worker.active AND public.agent_pin_in_use(v_worker.pin_code, v_worker.id) THEN
+    RAISE EXCEPTION 'O PIN dela foi passado para outra pessoa; cadastre de novo com outro PIN' USING ERRCODE = '22023';
+  END IF;
+
+  UPDATE public.profiles SET active = input_active, updated_at = now() WHERE id = v_worker.id;
+
+  RETURN jsonb_build_object(
+    'funcionaria_id', v_worker.id,
+    'nome', v_worker.full_name,
+    'ativa', input_active,
+    'observacao', 'As batidas antigas continuam guardadas e aparecem nas consultas.'
+  );
+END;
+$$;
+
 -- Fecha tudo e libera so para o service_role.
 REVOKE ALL ON FUNCTION public.agent_resolve_boss(TEXT) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.agent_boss_workers(UUID, UUID) FROM PUBLIC, anon, authenticated;
@@ -428,9 +608,15 @@ REVOKE ALL ON FUNCTION public.agent_list_workers(TEXT) FROM PUBLIC, anon, authen
 REVOKE ALL ON FUNCTION public.agent_list_time_logs(TEXT, UUID, DATE, DATE) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.agent_hours_summary(TEXT, UUID, DATE, DATE, INT) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.agent_inconsistencies(TEXT, UUID, DATE, DATE) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.agent_require_manage(TEXT) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.agent_pin_in_use(TEXT, UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.agent_create_worker(TEXT, TEXT, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.agent_set_worker_active(TEXT, UUID, BOOLEAN) FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.agent_whoami(TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.agent_list_workers(TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.agent_list_time_logs(TEXT, UUID, DATE, DATE) TO service_role;
 GRANT EXECUTE ON FUNCTION public.agent_hours_summary(TEXT, UUID, DATE, DATE, INT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.agent_inconsistencies(TEXT, UUID, DATE, DATE) TO service_role;
+GRANT EXECUTE ON FUNCTION public.agent_create_worker(TEXT, TEXT, TEXT, TEXT) TO service_role;
+GRANT EXECUTE ON FUNCTION public.agent_set_worker_active(TEXT, UUID, BOOLEAN) TO service_role;

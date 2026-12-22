@@ -1,5 +1,5 @@
-// Edge function ponto-mcp: conector de IA (MCP + API REST) so de leitura,
-// para os responsaveis consultarem o ponto das suas funcionarias pelo Muse.
+// Edge function ponto-mcp: conector de IA (MCP + API REST) dos responsaveis,
+// para consultarem e cadastrarem as proprias funcionarias pelo Muse.
 // Publicar com --no-verify-jwt: a autenticacao e a chave pessoal do
 // responsavel (Authorization: Bearer ph_...), conferida no banco.
 //   supabase functions deploy ponto-mcp --no-verify-jwt

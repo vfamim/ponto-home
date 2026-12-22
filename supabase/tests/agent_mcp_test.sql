@@ -4,17 +4,16 @@
 \set ON_ERROR_STOP on
 \set QUIET on
 
--- Dois responsaveis: b1 com Maria e Ana; b2 com Joana.
-INSERT INTO auth.users VALUES
-  ('00000000-0000-0000-0000-0000000000b1'), ('00000000-0000-0000-0000-0000000000b2'),
-  ('00000000-0000-0000-0000-0000000000a1'), ('00000000-0000-0000-0000-0000000000a2'),
-  ('00000000-0000-0000-0000-0000000000a3');
-INSERT INTO public.profiles (id, full_name, role, boss_id, active) VALUES
-  ('00000000-0000-0000-0000-0000000000b1', 'Chefe 1', 'boss', NULL, TRUE),
-  ('00000000-0000-0000-0000-0000000000b2', 'Chefe 2', 'boss', NULL, TRUE),
-  ('00000000-0000-0000-0000-0000000000a1', 'Maria', 'worker', '00000000-0000-0000-0000-0000000000b1', TRUE),
-  ('00000000-0000-0000-0000-0000000000a3', 'Ana', 'worker', '00000000-0000-0000-0000-0000000000b1', TRUE),
-  ('00000000-0000-0000-0000-0000000000a2', 'Joana', 'worker', '00000000-0000-0000-0000-0000000000b2', TRUE);
+-- Dois responsaveis: b1 com Maria e Ana; b2 com Joana. (A trigger cria os perfis.)
+INSERT INTO auth.users (id, raw_user_meta_data) VALUES
+  ('00000000-0000-0000-0000-0000000000b1', '{"full_name":"Chefe 1","role":"boss"}'),
+  ('00000000-0000-0000-0000-0000000000b2', '{"full_name":"Chefe 2","role":"boss"}'),
+  ('00000000-0000-0000-0000-0000000000a1', '{"full_name":"Maria","role":"worker"}'),
+  ('00000000-0000-0000-0000-0000000000a2', '{"full_name":"Joana","role":"worker"}'),
+  ('00000000-0000-0000-0000-0000000000a3', '{"full_name":"Ana","role":"worker"}');
+UPDATE public.profiles SET boss_id = '00000000-0000-0000-0000-0000000000b1', pin_code = '1111' WHERE id = '00000000-0000-0000-0000-0000000000a1';
+UPDATE public.profiles SET boss_id = '00000000-0000-0000-0000-0000000000b1', pin_code = '3333' WHERE id = '00000000-0000-0000-0000-0000000000a3';
+UPDATE public.profiles SET boss_id = '00000000-0000-0000-0000-0000000000b2', pin_code = '2222' WHERE id = '00000000-0000-0000-0000-0000000000a2';
 
 -- Batidas em horario de Recife (UTC-3).
 INSERT INTO public.time_logs (worker_id, boss_id, log_type, logged_at, qr_code_value, location_latitude, location_longitude, location_accuracy_meters)
@@ -163,7 +162,64 @@ DO $$ DECLARE r JSONB; BEGIN
 END $$;
 RESET ROLE;
 
--- 8) last_used_at atualizado; revogar e desativar bloqueiam.
+-- 8) Gerenciar funcionarias pelo conector.
+SET ROLE service_role;
+DO $$ DECLARE r JSONB; n INT; BEGIN
+  -- Cadastro com PIN gerado pelo sistema.
+  r := public.agent_create_worker((SELECT val FROM t WHERE name = 'h1'), '  Priscila  ', NULL, '(87) 99999-0000');
+  PERFORM pg_temp.check(r->>'nome' = 'Priscila' AND (r->>'pin') ~ '^\d{4}$' AND (r->>'pin_gerado_pelo_sistema')::boolean, 'cadastro com PIN gerado', r);
+  PERFORM pg_temp.check(r->>'pin' NOT IN ('1111', '2222', '3333'), 'PIN gerado repetiu', r);
+  PERFORM pg_temp.check(EXISTS (SELECT 1 FROM public.profiles WHERE id = (r->>'funcionaria_id')::uuid
+    AND role = 'worker' AND boss_id = '00000000-0000-0000-0000-0000000000b1' AND active AND phone = '(87) 99999-0000'), 'perfil criado', r);
+  INSERT INTO t VALUES ('priscila', r->>'funcionaria_id');
+  -- Cadastro com PIN escolhido.
+  r := public.agent_create_worker((SELECT val FROM t WHERE name = 'h1'), 'Monica', '4444');
+  PERFORM pg_temp.check(r->>'pin' = '4444' AND NOT (r->>'pin_gerado_pelo_sistema')::boolean, 'PIN escolhido', r);
+  -- Aparece na lista do chefe 1, nao na do chefe 2.
+  r := public.agent_list_workers((SELECT val FROM t WHERE name = 'h1'));
+  PERFORM pg_temp.check(jsonb_array_length(r->'funcionarias') = 4, 'chefe 1 agora tem 4', r);
+  r := public.agent_list_workers((SELECT val FROM t WHERE name = 'h2'));
+  PERFORM pg_temp.check(jsonb_array_length(r->'funcionarias') = 1, 'chefe 2 continua com 1', r);
+END $$;
+SELECT pg_temp.expect_error(format($q$SELECT public.agent_create_worker(%L, 'Outra', '2222')$q$, (SELECT val FROM t WHERE name = 'h1')), 'PIN indisponivel');
+SELECT pg_temp.expect_error(format($q$SELECT public.agent_create_worker(%L, 'Outra', '12a4')$q$, (SELECT val FROM t WHERE name = 'h1')), '4 digitos');
+SELECT pg_temp.expect_error(format($q$SELECT public.agent_create_worker(%L, 'priscila')$q$, (SELECT val FROM t WHERE name = 'h1')), 'Ja existe');
+SELECT pg_temp.expect_error(format($q$SELECT public.agent_create_worker(%L, 'X')$q$, (SELECT val FROM t WHERE name = 'h1')), 'entre 2 e 100');
+SELECT pg_temp.expect_error(format($q$SELECT public.agent_create_worker(%L, 'Fulana', NULL, 'abc')$q$, (SELECT val FROM t WHERE name = 'h1')), 'Telefone invalido');
+-- Chefe 2 nao desativa funcionaria do chefe 1.
+SELECT pg_temp.expect_error(format($q$SELECT public.agent_set_worker_active(%L, %L, false)$q$, (SELECT val FROM t WHERE name = 'h2'), (SELECT val FROM t WHERE name = 'priscila')), 'nao encontrada entre as suas');
+DO $$ DECLARE r JSONB; BEGIN
+  r := public.agent_set_worker_active((SELECT val FROM t WHERE name = 'h1'), (SELECT val FROM t WHERE name = 'priscila')::uuid, false);
+  PERFORM pg_temp.check(NOT (r->>'ativa')::boolean, 'desativou', r);
+  PERFORM pg_temp.check(NOT (SELECT active FROM public.profiles WHERE id = (SELECT val FROM t WHERE name = 'priscila')::uuid), 'perfil inativo');
+  r := public.agent_set_worker_active((SELECT val FROM t WHERE name = 'h1'), (SELECT val FROM t WHERE name = 'priscila')::uuid, true);
+  PERFORM pg_temp.check((r->>'ativa')::boolean, 'reativou', r);
+END $$;
+-- Reativar com PIN que passou para outra pessoa e bloqueado.
+DO $$ DECLARE r JSONB; BEGIN
+  PERFORM public.agent_set_worker_active((SELECT val FROM t WHERE name = 'h1'), '00000000-0000-0000-0000-0000000000a1', false);
+  r := public.agent_create_worker((SELECT val FROM t WHERE name = 'h1'), 'Nova', '1111');
+  PERFORM pg_temp.check(r->>'pin' = '1111', 'PIN liberado pela desativada', r);
+END $$;
+SELECT pg_temp.expect_error(format($q$SELECT public.agent_set_worker_active(%L, '00000000-0000-0000-0000-0000000000a1', true)$q$, (SELECT val FROM t WHERE name = 'h1')), 'outra pessoa');
+RESET ROLE;
+-- Chave so de consulta nao gerencia.
+INSERT INTO t SELECT 'tok3', public.create_agent_token('so consulta', '00000000-0000-0000-0000-0000000000b1', false);
+INSERT INTO t SELECT 'h3', encode(extensions.digest(val, 'sha256'), 'hex') FROM t WHERE name = 'tok3';
+SET ROLE service_role;
+SELECT pg_temp.expect_error(format($q$SELECT public.agent_create_worker(%L, 'Fulana')$q$, (SELECT val FROM t WHERE name = 'h3')), 'so permite consultas');
+DO $$ DECLARE r JSONB; BEGIN
+  r := public.agent_whoami((SELECT val FROM t WHERE name = 'h3'));
+  PERFORM pg_temp.check(NOT (r->>'pode_gerenciar')::boolean, 'whoami so consulta', r);
+  r := public.agent_whoami((SELECT val FROM t WHERE name = 'h1'));
+  PERFORM pg_temp.check((r->>'pode_gerenciar')::boolean, 'whoami gerencia', r);
+END $$;
+RESET ROLE;
+SET ROLE authenticated;
+SELECT pg_temp.expect_error($q$SELECT public.agent_create_worker('x', 'Fulana')$q$, 'permission denied');
+RESET ROLE;
+
+-- 9) last_used_at atualizado; revogar e desativar bloqueiam.
 DO $$ BEGIN
   PERFORM pg_temp.check((SELECT last_used_at FROM public.agent_access_tokens WHERE label = 'Muse do Chefe 1') IS NOT NULL, 'last_used_at');
 END $$;
@@ -175,7 +231,7 @@ DO $$ BEGIN
   PERFORM pg_temp.check((SELECT count(*) FROM public.agent_access_tokens) = 1, 'RLS tokens');
 END $$;
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b1', false);
-SELECT public.revoke_agent_token(id) FROM public.agent_access_tokens;
+SELECT public.revoke_agent_token(id) FROM public.agent_access_tokens WHERE label = 'Muse do Chefe 1';
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub', '', false);
 SET ROLE service_role;
@@ -186,7 +242,7 @@ SET ROLE service_role;
 SELECT pg_temp.expect_error(format($q$SELECT public.agent_whoami(%L)$q$, (SELECT val FROM t WHERE name = 'h2')), 'invalida ou revogada');
 RESET ROLE;
 
--- 9) Nada de escrita: nenhuma funcao do agente altera time_logs.
+-- 10) Nenhuma funcao do agente altera time_logs.
 DO $$ BEGIN
   PERFORM pg_temp.check((SELECT count(*) FROM public.time_logs) = 10, 'time_logs mudou');
 END $$;

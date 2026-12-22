@@ -10,6 +10,9 @@ import {
   parsePeriodInput,
   routeOf,
   sha256Hex,
+  MANAGE_TOOLS,
+  parseCreateWorkerInput,
+  parseSetActiveInput,
   TOOLS,
   type Backend,
 } from './handler.ts';
@@ -17,12 +20,12 @@ import {
 const TOKEN = 'ph_' + 'a'.repeat(64);
 const WORKER = '00000000-0000-0000-0000-0000000000a1';
 
-function fakeBackend(overrides: Partial<Backend> = {}) {
+function fakeBackend(overrides: Partial<Backend> = {}, manage = true) {
   const calls: { fn: string; tokenHash: string; input?: unknown }[] = [];
   const backend: Backend = {
     async whoami(tokenHash) {
       calls.push({ fn: 'whoami', tokenHash });
-      return { responsavel: 'Vinicius', acesso: 'somente leitura' };
+      return { responsavel: 'Vinicius', pode_gerenciar: manage };
     },
     async listWorkers(tokenHash) {
       calls.push({ fn: 'workers', tokenHash });
@@ -40,6 +43,14 @@ function fakeBackend(overrides: Partial<Backend> = {}) {
       calls.push({ fn: 'incons', tokenHash, input });
       return { inconsistencias: [] };
     },
+    async createWorker(tokenHash, input) {
+      calls.push({ fn: 'create', tokenHash, input });
+      return { funcionaria_id: WORKER, nome: input.nome, pin: input.pin ?? '5821' };
+    },
+    async setWorkerActive(tokenHash, input) {
+      calls.push({ fn: 'active', tokenHash, input });
+      return { funcionaria_id: input.funcionaria_id, ativa: input.ativa };
+    },
     ...overrides,
   };
   return { backend, calls };
@@ -55,15 +66,19 @@ function post(body: unknown, token: string | null = TOKEN) {
   });
 }
 
-function rest(method: string, path: string, token: string | null = TOKEN) {
-  const headers: Record<string, string> = {};
+function rest(method: string, path: string, token: string | null = TOKEN, body?: unknown) {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
-  return new Request(`https://example.test/functions/v1/ponto-mcp${path}`, { method, headers });
+  return new Request(`https://example.test/functions/v1/ponto-mcp${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
 }
 
-async function call(backend: Backend, name: string, args: Record<string, unknown> = {}) {
+async function call(backend: Backend, name: string, args: Record<string, unknown> = {}, manage = true) {
   return (await handleRpcMessage(
-    { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, backend, 'h',
+    { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, backend, 'h', manage,
   )) as { result: { isError: boolean; content: { text: string }[]; structuredContent?: unknown }; error?: { code: number } };
 }
 
@@ -96,15 +111,44 @@ test('notificacao nao tem resposta', async () => {
   assert.equal(await handleRpcMessage({ jsonrpc: '2.0', method: 'notifications/initialized' }, backend, 'h'), null);
 });
 
-test('tools/list: cinco ferramentas, todas so de leitura', async () => {
+test('tools/list: consulta para todos, gerenciar so com a chave que permite', async () => {
   const { backend } = fakeBackend();
-  const res = (await handleRpcMessage({ jsonrpc: '2.0', id: 3, method: 'tools/list' }, backend, 'h')) as {
-    result: { tools: { name: string; annotations: { readOnlyHint: boolean } }[] };
-  };
-  assert.deepEqual(res.result.tools.map((t) => t.name), [
+  type List = { result: { tools: { name: string }[] } };
+  const ler = (await handleRpcMessage({ jsonrpc: '2.0', id: 3, method: 'tools/list' }, backend, 'h', false)) as List;
+  assert.deepEqual(ler.result.tools.map((t) => t.name), [
     'quem_sou_eu', 'listar_funcionarias', 'consultar_marcacoes', 'resumo_de_horas', 'listar_inconsistencias',
   ]);
+  const tudo = (await handleRpcMessage({ jsonrpc: '2.0', id: 4, method: 'tools/list' }, backend, 'h', true)) as List;
+  assert.deepEqual(tudo.result.tools.map((t) => t.name).slice(5), ['cadastrar_funcionaria', 'alterar_situacao_funcionaria']);
   assert.ok(TOOLS.every((t) => t.annotations.readOnlyHint === true));
+  assert.ok(MANAGE_TOOLS.every((t) => t.annotations.destructiveHint === false));
+});
+
+test('cadastrar e desativar repassam ao banco', async () => {
+  const { backend, calls } = fakeBackend();
+  const res = await call(backend, 'cadastrar_funcionaria', { nome: '  Priscila ', telefone: '(87) 99999-0000' });
+  assert.equal(res.result.isError, false);
+  assert.deepEqual(calls[0].input, { nome: 'Priscila', telefone: '(87) 99999-0000' });
+  await call(backend, 'alterar_situacao_funcionaria', { funcionaria_id: WORKER, ativa: false });
+  assert.deepEqual(calls[1].input, { funcionaria_id: WORKER, ativa: false });
+});
+
+test('chave so de consulta nao cadastra', async () => {
+  const { backend, calls } = fakeBackend({}, false);
+  const res = await call(backend, 'cadastrar_funcionaria', { nome: 'Priscila' }, false);
+  assert.equal(res.result.isError, true);
+  assert.equal(calls.length, 0);
+});
+
+test('parseCreateWorkerInput e parseSetActiveInput', () => {
+  assert.equal(typeof parseCreateWorkerInput({ nome: 'A' }), 'string');
+  assert.equal(typeof parseCreateWorkerInput({ nome: 'Ana', pin: '12a4' }), 'string');
+  assert.equal(typeof parseCreateWorkerInput({ nome: 'Ana', boss_id: 'x' }), 'string');
+  assert.equal(typeof parseCreateWorkerInput({ nome: 'Ana', telefone: 'abc' }), 'string');
+  assert.deepEqual(parseCreateWorkerInput({ nome: 'Ana', pin: '0042' }), { nome: 'Ana', pin: '0042' });
+  assert.deepEqual(parseSetActiveInput({ funcionaria_id: WORKER, ativa: 'true' }), { funcionaria_id: WORKER, ativa: true });
+  assert.equal(typeof parseSetActiveInput({ funcionaria_id: WORKER }), 'string');
+  assert.equal(typeof parseSetActiveInput({ funcionaria_id: 'Maria', ativa: false }), 'string');
 });
 
 test('nao existe ferramenta que grava', async () => {
@@ -220,7 +264,20 @@ test('REST: rotas de leitura', async () => {
   assert.deepEqual(calls.find((c) => c.fn === 'hours')?.input, { jornada_diaria_minutos: 440 });
 });
 
-test('REST: so leitura, erros com codigo certo', async () => {
+test('REST: cadastrar e desativar', async () => {
+  const { backend, calls } = fakeBackend();
+  const res = await handleHttp(rest('POST', '/api/funcionarias', TOKEN, { nome: 'Priscila' }), backend);
+  assert.equal(res.status, 201);
+  assert.equal((await res.json()).pin, '5821');
+  assert.equal((await handleHttp(rest('POST', '/api/funcionarias/situacao', TOKEN, { funcionaria_id: WORKER, ativa: false }), backend)).status, 200);
+  assert.equal((await handleHttp(rest('POST', '/api/funcionarias', TOKEN, { nome: 'P' }), backend)).status, 400);
+  assert.equal(calls.filter((c) => c.fn === 'create').length, 1);
+  const so = fakeBackend({}, false);
+  assert.equal((await handleHttp(rest('POST', '/api/funcionarias', TOKEN, { nome: 'Priscila' }), so.backend)).status, 403);
+  assert.equal(so.calls.some((c) => c.fn === 'create'), false);
+});
+
+test('REST: erros com codigo certo', async () => {
   const { backend } = fakeBackend({
     async hoursSummary() { throw new BackendError('Periodo maximo de 93 dias'); },
   });

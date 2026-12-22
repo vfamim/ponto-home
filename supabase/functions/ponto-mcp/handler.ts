@@ -1,7 +1,8 @@
 // Servidor MCP (Model Context Protocol) do Ponto Home, sem estado, via HTTP
-// "streamable", mais uma API REST equivalente. So leitura, para os
-// responsaveis: cada chave pertence a um responsavel e so enxerga as
-// funcionarias dele. Este arquivo nao depende de Deno nem do Supabase:
+// "streamable", mais uma API REST equivalente, para os responsaveis: cada
+// chave pertence a um responsavel e so enxerga as funcionarias dele. Ele
+// consulta marcacoes, horas e inconsistencias e cadastra ou desativa as
+// proprias funcionarias. Nada aqui grava, edita ou apaga batidas. Este arquivo nao depende de Deno nem do Supabase:
 // recebe um `Backend` que fala com o banco, o que deixa a logica testavel.
 //
 // Toda regra (quem ve o que, calculo de horas) fica no Postgres
@@ -27,6 +28,17 @@ export interface HoursInput extends PeriodInput {
   jornada_diaria_minutos?: number;
 }
 
+export interface CreateWorkerInput {
+  nome: string;
+  pin?: string;
+  telefone?: string;
+}
+
+export interface SetActiveInput {
+  funcionaria_id: string;
+  ativa: boolean;
+}
+
 /** Erro de negocio vindo do banco (periodo invalido, chave revogada, etc.). */
 export class BackendError extends Error {
   readonly unauthorized: boolean;
@@ -43,6 +55,13 @@ export interface Backend {
   listTimeLogs(tokenHash: string, input: PeriodInput): Promise<unknown>;
   hoursSummary(tokenHash: string, input: HoursInput): Promise<unknown>;
   inconsistencies(tokenHash: string, input: PeriodInput): Promise<unknown>;
+  createWorker(tokenHash: string, input: CreateWorkerInput): Promise<unknown>;
+  setWorkerActive(tokenHash: string, input: SetActiveInput): Promise<unknown>;
+}
+
+/** Resultado de whoami usado para decidir quais ferramentas mostrar. */
+export function canManage(whoami: unknown): boolean {
+  return typeof whoami === 'object' && whoami !== null && (whoami as Record<string, unknown>).pode_gerenciar === true;
 }
 
 interface JsonRpcRequest {
@@ -118,9 +137,52 @@ export const TOOLS = [
   },
 ];
 
+const WRITE_SAFE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+
+export const MANAGE_TOOLS = [
+  {
+    name: 'cadastrar_funcionaria',
+    title: 'Cadastrar funcionaria',
+    description:
+      'Cadastra uma funcionaria nova para este responsavel, para ela bater o ponto no app. ' +
+      'O PIN de 4 digitos e opcional: sem ele, o sistema gera um livre. Devolve o PIN, que deve ' +
+      'ser passado so para a propria funcionaria. Confirme o nome com o responsavel antes de chamar.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        nome: { type: 'string', minLength: 2, maxLength: 100, description: 'Nome completo da funcionaria.' },
+        pin: { type: 'string', pattern: '^[0-9]{4}$', description: 'PIN de 4 digitos. Opcional.' },
+        telefone: { type: 'string', description: 'Telefone da funcionaria. Opcional.' },
+      },
+      required: ['nome'],
+      additionalProperties: false,
+    },
+    annotations: WRITE_SAFE,
+  },
+  {
+    name: 'alterar_situacao_funcionaria',
+    title: 'Desativar ou reativar funcionaria',
+    description:
+      'Desativa (ativa = false) ou reativa (ativa = true) uma funcionaria deste responsavel. ' +
+      'Desativada, ela nao consegue mais bater o ponto; as batidas antigas continuam guardadas. ' +
+      'Confirme com o responsavel antes de chamar.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        funcionaria_id: { type: 'string', description: 'Id vindo de listar_funcionarias.' },
+        ativa: { type: 'boolean' },
+      },
+      required: ['funcionaria_id', 'ativa'],
+      additionalProperties: false,
+    },
+    annotations: { ...WRITE_SAFE, idempotentHint: true },
+  },
+];
+
 const INSTRUCTIONS =
-  'Ponto Home: consulta do ponto das funcionarias domesticas deste responsavel. Somente leitura: ' +
-  'nao da para registrar, editar ou apagar batidas por aqui. Horarios em America/Recife. ' +
+  'Ponto Home: consulta do ponto das funcionarias domesticas deste responsavel e cadastro delas. ' +
+  'Nao da para registrar, editar ou apagar batidas por aqui; elas batem o ponto no app. ' +
+  'Horarios em America/Recife. Antes de cadastrar ou desativar alguem, confirme com o responsavel. ' +
   'Para falar de uma funcionaria, use listar_funcionarias e passe o funcionaria_id.';
 
 function rpcResult(id: JsonRpcId, result: unknown) {
@@ -181,6 +243,41 @@ export function parseHoursInput(args: Record<string, unknown>): HoursInput | str
   return out;
 }
 
+const PHONE_RE = /^\+?[0-9 ()-]{8,20}$/;
+
+export function parseCreateWorkerInput(args: Record<string, unknown>): CreateWorkerInput | string {
+  for (const key of Object.keys(args)) {
+    if (!['nome', 'pin', 'telefone'].includes(key)) return `Campo desconhecido: ${key}`;
+  }
+  const { nome, pin, telefone } = args;
+  if (typeof nome !== 'string' || nome.trim().length < 2 || nome.trim().length > 100) {
+    return 'nome deve ter entre 2 e 100 caracteres';
+  }
+  const out: CreateWorkerInput = { nome: nome.trim() };
+  if (pin !== undefined && pin !== null && pin !== '') {
+    if (typeof pin !== 'string' || !/^\d{4}$/.test(pin)) return 'pin deve ter exatamente 4 digitos';
+    out.pin = pin;
+  }
+  if (telefone !== undefined && telefone !== null && telefone !== '') {
+    if (typeof telefone !== 'string' || !PHONE_RE.test(telefone.trim())) return 'telefone invalido';
+    out.telefone = telefone.trim();
+  }
+  return out;
+}
+
+export function parseSetActiveInput(args: Record<string, unknown>): SetActiveInput | string {
+  for (const key of Object.keys(args)) {
+    if (key !== 'funcionaria_id' && key !== 'ativa') return `Campo desconhecido: ${key}`;
+  }
+  const { funcionaria_id, ativa } = args;
+  if (typeof funcionaria_id !== 'string' || !UUID_RE.test(funcionaria_id)) {
+    return 'funcionaria_id invalido: use o id de listar_funcionarias';
+  }
+  const flag = ativa === 'true' ? true : ativa === 'false' ? false : ativa;
+  if (typeof flag !== 'boolean') return 'ativa deve ser true ou false';
+  return { funcionaria_id: funcionaria_id.toLowerCase(), ativa: flag };
+}
+
 function noArgs(args: Record<string, unknown>): string | null {
   return Object.keys(args).length > 0 ? 'Esta ferramenta nao recebe parametros' : null;
 }
@@ -218,6 +315,16 @@ async function callTool(
         if (typeof input === 'string') return toolText(input, true);
         return toolText(await backend.inconsistencies(tokenHash, input));
       }
+      case 'cadastrar_funcionaria': {
+        const input = parseCreateWorkerInput(args);
+        if (typeof input === 'string') return toolText(input, true);
+        return toolText(await backend.createWorker(tokenHash, input));
+      }
+      case 'alterar_situacao_funcionaria': {
+        const input = parseSetActiveInput(args);
+        if (typeof input === 'string') return toolText(input, true);
+        return toolText(await backend.setWorkerActive(tokenHash, input));
+      }
       default:
         return null;
     }
@@ -235,6 +342,7 @@ export async function handleRpcMessage(
   message: unknown,
   backend: Backend,
   tokenHash: string,
+  manage = false,
 ): Promise<object | null> {
   if (message === null || typeof message !== 'object' || Array.isArray(message)) {
     return rpcError(null, -32600, 'Invalid Request');
@@ -271,13 +379,16 @@ export async function handleRpcMessage(
     case 'ping':
       return rpcResult(id, {});
     case 'tools/list':
-      return rpcResult(id, { tools: TOOLS });
+      return rpcResult(id, { tools: manage ? [...TOOLS, ...MANAGE_TOOLS] : TOOLS });
     case 'tools/call': {
       const args = params.arguments ?? {};
       if (typeof args !== 'object' || args === null || Array.isArray(args)) {
         return rpcError(id, -32602, 'arguments deve ser um objeto');
       }
       try {
+        if (!manage && MANAGE_TOOLS.some((t) => t.name === params.name)) {
+          return rpcResult(id, toolText('Esta chave so permite consultas', true));
+        }
         const result = await callTool(backend, tokenHash, params.name, args as Record<string, unknown>);
         if (result === null) return rpcError(id, -32602, `Ferramenta desconhecida: ${String(params.name)}`);
         return rpcResult(id, result);
@@ -321,7 +432,12 @@ export function routeOf(url: string): string {
   return at >= 0 ? path.slice(at + '/ponto-mcp'.length) : path;
 }
 
-async function authenticate(req: Request, backend: Backend): Promise<string | Response> {
+interface Auth {
+  tokenHash: string;
+  manage: boolean;
+}
+
+async function authenticate(req: Request, backend: Backend): Promise<Auth | Response> {
   const token = extractToken(req.headers.get('Authorization'));
   const unauthorized = (message: string) =>
     jsonResponse(401, rpcError(null, -32001, message), { 'WWW-Authenticate': 'Bearer realm="ponto-home"' });
@@ -329,33 +445,54 @@ async function authenticate(req: Request, backend: Backend): Promise<string | Re
   const tokenHash = await sha256Hex(token);
   // Confere a chave antes de qualquer coisa: chave revogada nao ve nem a lista de ferramentas.
   try {
-    await backend.whoami(tokenHash);
+    return { tokenHash, manage: canManage(await backend.whoami(tokenHash)) };
   } catch (err) {
     if (err instanceof BackendError && err.unauthorized) return unauthorized(err.message);
     throw err;
   }
-  return tokenHash;
 }
 
 /**
  * API REST simples, para quando o agente prefere um "conector de API" a um
- * servidor MCP. Mesmas regras e mesmo formato de resposta. So GET.
- *   GET /api/eu
- *   GET /api/funcionarias
- *   GET /api/marcacoes?funcionaria_id=&de=&ate=
- *   GET /api/horas?funcionaria_id=&de=&ate=&jornada_diaria_minutos=
- *   GET /api/inconsistencias?funcionaria_id=&de=&ate=
+ * servidor MCP. Mesmas regras e mesmo formato de resposta.
+ *   GET  /api/eu
+ *   GET  /api/funcionarias
+ *   POST /api/funcionarias            {nome, pin?, telefone?}
+ *   POST /api/funcionarias/situacao   {funcionaria_id, ativa}
+ *   GET  /api/marcacoes?funcionaria_id=&de=&ate=
+ *   GET  /api/horas?funcionaria_id=&de=&ate=&jornada_diaria_minutos=
+ *   GET  /api/inconsistencias?funcionaria_id=&de=&ate=
  */
-async function handleRest(req: Request, route: string, backend: Backend, tokenHash: string): Promise<Response> {
+async function handleRest(req: Request, route: string, backend: Backend, auth: Auth): Promise<Response> {
+  const { tokenHash } = auth;
   const fail = (status: number, message: string) => jsonResponse(status, { error: message });
-  if (req.method !== 'GET') {
-    return jsonResponse(405, { error: 'Somente leitura: use GET' }, { Allow: 'GET' });
-  }
-  const args: Record<string, unknown> = {};
-  new URL(req.url).searchParams.forEach((value, key) => {
-    args[key] = value;
-  });
   try {
+    if (req.method === 'POST' && (route === '/api/funcionarias' || route === '/api/funcionarias/situacao')) {
+      if (!auth.manage) return fail(403, 'Esta chave so permite consultas');
+      let body: unknown;
+      try {
+        body = await req.json();
+      } catch {
+        return fail(400, 'JSON invalido');
+      }
+      if (body === null || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'Envie um objeto JSON');
+      const args = body as Record<string, unknown>;
+      if (route === '/api/funcionarias') {
+        const input = parseCreateWorkerInput(args);
+        if (typeof input === 'string') return fail(400, input);
+        return jsonResponse(201, await backend.createWorker(tokenHash, input));
+      }
+      const input = parseSetActiveInput(args);
+      if (typeof input === 'string') return fail(400, input);
+      return jsonResponse(200, await backend.setWorkerActive(tokenHash, input));
+    }
+    if (req.method !== 'GET') {
+      return jsonResponse(405, { error: 'Metodo nao permitido nesta rota' }, { Allow: 'GET' });
+    }
+    const args: Record<string, unknown> = {};
+    new URL(req.url).searchParams.forEach((value, key) => {
+      args[key] = value;
+    });
     switch (route) {
       case '/api/eu':
         return jsonResponse(200, await backend.whoami(tokenHash));
@@ -404,9 +541,9 @@ export async function handleHttp(req: Request, backend: Backend): Promise<Respon
 
   const auth = await authenticate(req, backend);
   if (auth instanceof Response) return auth;
-  const tokenHash = auth;
+  const { tokenHash, manage } = auth;
 
-  if (!isMcp) return handleRest(req, route, backend, tokenHash);
+  if (!isMcp) return handleRest(req, route, backend, auth);
 
   let body: unknown;
   try {
@@ -423,7 +560,7 @@ export async function handleHttp(req: Request, backend: Backend): Promise<Respon
   const responses: object[] = [];
   for (const message of messages) {
     try {
-      const response = await handleRpcMessage(message, backend, tokenHash);
+      const response = await handleRpcMessage(message, backend, tokenHash, manage);
       if (response) responses.push(response);
     } catch (err) {
       if (err instanceof BackendError && err.unauthorized) {

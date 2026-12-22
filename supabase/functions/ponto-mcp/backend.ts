@@ -1,6 +1,13 @@
 // Backend real: chama as funcoes agent_* do Postgres pelo PostgREST,
 // usando a service role (so a edge function tem essa chave).
-import { BackendError, type Backend, type HoursInput, type PeriodInput } from './handler.ts';
+import {
+  BackendError,
+  type Backend,
+  type CreateWorkerInput,
+  type HoursInput,
+  type PeriodInput,
+  type SetActiveInput,
+} from './handler.ts';
 
 interface RpcClient {
   rpc(fn: string, args: Record<string, unknown>): PromiseLike<{
@@ -44,5 +51,18 @@ export function createSupabaseBackend(client: RpcClient): Backend {
       }),
     inconsistencies: (tokenHash, input: PeriodInput) =>
       call(client, 'agent_inconsistencies', period(tokenHash, input)),
+    createWorker: (tokenHash, input: CreateWorkerInput) =>
+      call(client, 'agent_create_worker', {
+        input_token_hash: tokenHash,
+        input_full_name: input.nome,
+        input_pin_code: input.pin ?? null,
+        input_phone: input.telefone ?? null,
+      }),
+    setWorkerActive: (tokenHash, input: SetActiveInput) =>
+      call(client, 'agent_set_worker_active', {
+        input_token_hash: tokenHash,
+        input_worker_id: input.funcionaria_id,
+        input_active: input.ativa,
+      }),
   };
 }
