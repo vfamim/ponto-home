@@ -2,7 +2,7 @@ export type Role = 'boss' | 'worker';
 
 export type LogType = 'clock_in' | 'clock_out' | 'lunch_start' | 'lunch_end';
 
-export type LogSource = 'app' | 'manual' | 'offline_sync';
+export type LogSource = 'app' | 'manual' | 'offline_sync' | 'agent';
 
 export interface Profile {
   id: string;
@@ -32,6 +32,10 @@ export interface TimeLog {
   photo_path: string | null;
   photo_skipped_reason: string | null;
   notes?: string | null;
+  /** Batidas vindas de agente de IA (MCP) com algo a revisar. */
+  flagged?: boolean;
+  flag_reasons?: string[];
+  site_id?: string | null;
   synced: boolean;
   created_at: string;
 }
