@@ -1,95 +1,91 @@
-# ponto-mcp: conector MCP do Ponto Home para agentes de IA
+# ponto-mcp: conector de IA para os responsaveis (so leitura)
 
-Servidor MCP remoto (transporte "streamable HTTP", sem estado) para que um
-agente de IA, como o Muse no WhatsApp, registre batidas de ponto. O agente so
-repassa dados; quem decide se a batida vale e o Postgres
-(`supabase/migrations/014_agent_mcp_clock.sql`).
+Cada responsavel liga este conector no agente de IA dele (ex.: Muse) e
+consulta pelo chat as marcacoes, as horas e as inconsistencias das suas
+funcionarias, sem abrir o painel e sem pedir relatorio. As funcionarias
+continuam batendo o ponto no app, como hoje. **Nada aqui grava, edita ou apaga
+batidas.**
+
+A mesma funcao responde de dois jeitos, com as mesmas regras:
+
+| Jeito | Endereco |
+|---|---|
+| Servidor MCP (streamable HTTP, sem estado) | `https://<project-ref>.supabase.co/functions/v1/ponto-mcp` |
+| API REST (so GET) | `.../ponto-mcp/api/eu`, `/api/funcionarias`, `/api/marcacoes`, `/api/horas`, `/api/inconsistencias` |
+
+Autenticacao: cabecalho `Authorization: Bearer <chave do responsavel>`.
 
 ## Ferramentas
 
-| Ferramenta | O que faz |
-|---|---|
-| `registrar_ponto` | Registra entrada, almoco ou saida com o texto do QR Code e a localizacao. |
-| `consultar_minhas_batidas` | Lista as batidas do proprio funcionario (padrao: hoje; ate 31 dias). |
-| `quem_sou_eu` | Mostra o nome do funcionario e as casas cadastradas. |
+| Ferramenta MCP | Rota REST | O que faz |
+|---|---|---|
+| `quem_sou_eu` | `/api/eu` | Nome do responsavel e tipo de acesso |
+| `listar_funcionarias` | `/api/funcionarias` | Funcionarias deste responsavel, com o id |
+| `consultar_marcacoes` | `/api/marcacoes` | Batidas por periodo (padrao: hoje) |
+| `resumo_de_horas` | `/api/horas` | Horas e extras por funcionaria e por dia (padrao: mes atual) |
+| `listar_inconsistencias` | `/api/inconsistencias` | Dias com problema e faltas justificadas (padrao: 7 dias) |
 
-## Regras (no banco)
+Parametros opcionais: `funcionaria_id`, `de` e `ate` (AAAA-MM-DD, ate 93
+dias) e, nas horas, `jornada_diaria_minutos` (padrao 480).
 
-- **Identidade:** cada funcionario tem uma chave pessoal (`ph_` + 64 hex),
-  gerada pelo administrador. O agente manda `Authorization: Bearer ph_...`.
-  So o hash SHA-256 fica salvo. Chave revogada ou funcionario inativo = 401.
-- **QR Code:** precisa ser de uma casa ativa do administrador
-  (`clock_sites`). Enquanto nenhuma casa for cadastrada, vale o QR global
-  antigo (`app_config.kitchen_qr_code`). QR errado e recusado.
-- **Nao bloqueia, marca:** a batida entra com `flagged = true` e o motivo em
-  `flag_reasons` quando: `no_location`, `low_accuracy` (> 200 m),
-  `stale_location` (> 10 min), `outside_radius` (fora do raio da casa) ou
-  `out_of_sequence` (ex.: duas entradas seguidas no dia, fuso America/Recife).
-- **Repeticao:** a mesma batida em ate 2 minutos devolve a que ja existe.
-- Batidas entram com `log_source = 'agent'` e sem foto.
+## Regras (no banco, migration 014)
+
+- **Escopo:** a chave pertence a um responsavel e so enxerga as funcionarias
+  com `boss_id` dele. Pedir uma funcionaria de outro responsavel da erro.
+- **Chave:** `ph_` + 64 hex, mostrada uma vez; so o hash SHA-256 fica salvo.
+  Chave revogada ou responsavel inativo = 401.
+- **Horas do dia:** ultima saida - primeira entrada - (volta do almoco - saida
+  para o almoco). Extra = o que passa da jornada diaria. Dias sem entrada ou
+  sem saida ficam sem calculo e aparecem como inconsistencia.
+- **Inconsistencias:** sem entrada, sem saida (dias anteriores a hoje), almoco
+  sem volta, volta sem saida para o almoco, batida repetida, saida antes da
+  entrada, batida sem localizacao, localizacao com precisao pior que 200 m.
+  Dias sem nenhuma batida nao aparecem, porque o sistema ainda nao sabe a
+  escala de cada funcionaria.
+- **Dia:** sempre no fuso America/Recife.
 
 ## Publicar (so quando o dono do projeto aprovar)
 
 ```bash
 # 1. Aplicar a migration 014 no banco (SQL Editor ou CLI)
-supabase db push            # ou colar o arquivo no SQL Editor
-
-# 2. Publicar a funcao SEM verificacao de JWT: a autenticacao e a chave pessoal
+# 2. Publicar a funcao SEM verificacao de JWT: quem autentica e a chave
 supabase functions deploy ponto-mcp --no-verify-jwt
 ```
 
-URL do conector: `https://<project-ref>.supabase.co/functions/v1/ponto-mcp`
+## Gerar a chave de um responsavel
 
-## Cadastrar uma casa e gerar a chave de um funcionario
-
-Logado como administrador (SQL Editor com `auth.uid()` do administrador, ou
-pelo app web numa tela futura):
+No SQL Editor do Supabase (como administrador do projeto):
 
 ```sql
-INSERT INTO public.clock_sites (boss_id, name, qr_code_value, latitude, longitude, radius_meters)
-VALUES (auth.uid(), 'Casa da vovo', 'CASA_VOVO_01', -9.3891, -40.5030, 150);
-
--- Mostra a chave UMA vez. Entregue ao funcionario por um canal seguro.
-SELECT public.create_agent_token('<id do funcionario>', 'WhatsApp da Maria');
-
--- Revogar (celular perdido, funcionario saiu):
+SELECT public.create_agent_token('Muse do Vinicius', '<id do responsavel>');
+-- revogar:
 SELECT public.revoke_agent_token('<id da chave>');
 ```
 
-## Conectar no Muse
+Um responsavel logado no app tambem pode gerar a propria chave chamando
+`create_agent_token('rotulo')`; ainda nao ha botao para isso no painel.
 
-O Muse foi lancado no Brasil em 3 de dezembro de 2026, inclusive no WhatsApp,
-para maiores de 18 anos. A ajuda da Meta diz que da para pedir um conector
-personalizado conversando com o Muse, e que as credenciais ficam no cofre
-seguro dele. A Meta nao documenta MCP no app; guias de terceiros dizem que o
-Muse monta o cliente sozinho. Por isso a funcao fala os dois jeitos:
+## Ligar no Muse
 
-| Jeito | URL |
-|---|---|
-| Servidor MCP (streamable HTTP) | `https://<project-ref>.supabase.co/functions/v1/ponto-mcp` |
-| API REST | `GET /api/eu`, `POST /api/batidas`, `GET /api/batidas?from=AAAA-MM-DD&to=AAAA-MM-DD` |
+O Muse esta no Brasil desde 3 de dezembro de 2026. Conectores personalizados
+se ligam pelo app do Muse, nao pelo WhatsApp. Falta conferir no teste se,
+depois de ligado, o conector tambem responde nas conversas pelo WhatsApp.
 
-Os dois usam o cabecalho `Authorization: Bearer <chave da funcionaria>`.
-Erros da API: 400 formato errado, 401 chave invalida, 422 regra do banco
-(ex.: QR nao reconhecido).
+No app do Muse do responsavel, uma vez:
 
-No Muse de cada funcionaria (uma vez):
-
-1. Pedir: "Conecte o Ponto Home. E um servidor MCP neste endereco [URL]. Cada
+1. Pedir: "Conecte o Ponto Home. E um servidor MCP neste endereco [URL]. Toda
    chamada precisa do cabecalho Authorization: Bearer com a minha chave.
-   Teste com quem_sou_eu e salve como habilidade."
+   Teste com quem_sou_eu e salve como habilidade." Se o Muse preferir API,
+   passe as rotas `/api/...` acima.
 2. Colar a chave no pedido seguro de credencial, nunca na conversa.
-3. Na chegada: "cheguei", com a foto do QR e a localizacao atual.
-
-A conferir no teste real: se o Muse no WhatsApp le o texto do QR pela foto e
-se ele repassa a localizacao compartilhada.
+3. Testar: "quantas horas extras a Priscila fez este mes?"
 
 ## Testes
 
 ```bash
-pnpm test:mcp                                  # logica do servidor (Node 22+)
+pnpm test:mcp                                  # logica do conector (Node 22+)
 # migration num Postgres local (ver job mcp-connector no CI):
 psql -d teste -f supabase/tests/agent_mcp_bootstrap.sql
-psql -d teste -f supabase/migrations/014_agent_mcp_clock.sql
+psql -d teste -f supabase/migrations/014_agent_mcp_boss_readonly.sql
 psql -d teste -f supabase/tests/agent_mcp_test.sql
 ```

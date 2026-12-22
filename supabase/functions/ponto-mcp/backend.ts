@@ -1,6 +1,6 @@
 // Backend real: chama as funcoes agent_* do Postgres pelo PostgREST,
 // usando a service role (so a edge function tem essa chave).
-import { BackendError, type Backend, type ListInput, type RegisterInput } from './handler.ts';
+import { BackendError, type Backend, type HoursInput, type PeriodInput } from './handler.ts';
 
 interface RpcClient {
   rpc(fn: string, args: Record<string, unknown>): PromiseLike<{
@@ -23,25 +23,26 @@ async function call(client: RpcClient, fn: string, args: Record<string, unknown>
   return data;
 }
 
+function period(tokenHash: string, input: PeriodInput) {
+  return {
+    input_token_hash: tokenHash,
+    input_worker_id: input.funcionaria_id ?? null,
+    input_from: input.de ?? null,
+    input_to: input.ate ?? null,
+  };
+}
+
 export function createSupabaseBackend(client: RpcClient): Backend {
   return {
     whoami: (tokenHash) => call(client, 'agent_whoami', { input_token_hash: tokenHash }),
-    registerTimeLog: (tokenHash, input: RegisterInput) =>
-      call(client, 'agent_register_time_log', {
-        input_token_hash: tokenHash,
-        input_log_type: input.log_type,
-        input_qr_code_value: input.qr_code_value,
-        input_location_latitude: input.latitude ?? null,
-        input_location_longitude: input.longitude ?? null,
-        input_location_accuracy_meters: input.accuracy_meters ?? null,
-        input_location_captured_at: input.captured_at ?? null,
-        input_notes: input.notes ?? null,
+    listWorkers: (tokenHash) => call(client, 'agent_list_workers', { input_token_hash: tokenHash }),
+    listTimeLogs: (tokenHash, input: PeriodInput) => call(client, 'agent_list_time_logs', period(tokenHash, input)),
+    hoursSummary: (tokenHash, input: HoursInput) =>
+      call(client, 'agent_hours_summary', {
+        ...period(tokenHash, input),
+        input_daily_minutes: input.jornada_diaria_minutos ?? 480,
       }),
-    listTimeLogs: (tokenHash, input: ListInput) =>
-      call(client, 'agent_list_time_logs', {
-        input_token_hash: tokenHash,
-        input_from: input.from ?? null,
-        input_to: input.to ?? null,
-      }),
+    inconsistencies: (tokenHash, input: PeriodInput) =>
+      call(client, 'agent_inconsistencies', period(tokenHash, input)),
   };
 }

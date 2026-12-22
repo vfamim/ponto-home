@@ -1,6 +1,7 @@
-// Edge function ponto-mcp: servidor MCP remoto para agentes de IA (ex.: Muse).
+// Edge function ponto-mcp: conector de IA (MCP + API REST) so de leitura,
+// para os responsaveis consultarem o ponto das suas funcionarias pelo Muse.
 // Publicar com --no-verify-jwt: a autenticacao e a chave pessoal do
-// funcionario (Authorization: Bearer ph_...), conferida no banco.
+// responsavel (Authorization: Bearer ph_...), conferida no banco.
 //   supabase functions deploy ponto-mcp --no-verify-jwt
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";

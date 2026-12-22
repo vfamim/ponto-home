@@ -1,16 +1,44 @@
--- Cenarios da migration 014. Roda depois de agent_mcp_bootstrap.sql e de
--- 014_agent_mcp_clock.sql num Postgres local. Qualquer falha aborta (ON_ERROR_STOP).
+-- Cenarios da migration 014 (conector so de leitura para responsaveis).
+-- Roda depois de agent_mcp_bootstrap.sql e da migration 014 num Postgres
+-- local. Qualquer falha aborta (ON_ERROR_STOP).
 \set ON_ERROR_STOP on
 \set QUIET on
 
+-- Dois responsaveis: b1 com Maria e Ana; b2 com Joana.
 INSERT INTO auth.users VALUES
   ('00000000-0000-0000-0000-0000000000b1'), ('00000000-0000-0000-0000-0000000000b2'),
-  ('00000000-0000-0000-0000-0000000000a1'), ('00000000-0000-0000-0000-0000000000a2');
+  ('00000000-0000-0000-0000-0000000000a1'), ('00000000-0000-0000-0000-0000000000a2'),
+  ('00000000-0000-0000-0000-0000000000a3');
 INSERT INTO public.profiles (id, full_name, role, boss_id, active) VALUES
   ('00000000-0000-0000-0000-0000000000b1', 'Chefe 1', 'boss', NULL, TRUE),
   ('00000000-0000-0000-0000-0000000000b2', 'Chefe 2', 'boss', NULL, TRUE),
   ('00000000-0000-0000-0000-0000000000a1', 'Maria', 'worker', '00000000-0000-0000-0000-0000000000b1', TRUE),
+  ('00000000-0000-0000-0000-0000000000a3', 'Ana', 'worker', '00000000-0000-0000-0000-0000000000b1', TRUE),
   ('00000000-0000-0000-0000-0000000000a2', 'Joana', 'worker', '00000000-0000-0000-0000-0000000000b2', TRUE);
+
+-- Batidas em horario de Recife (UTC-3).
+INSERT INTO public.time_logs (worker_id, boss_id, log_type, logged_at, qr_code_value, location_latitude, location_longitude, location_accuracy_meters)
+SELECT w, b, t, (d || ' ' || h)::timestamp AT TIME ZONE 'America/Recife', 'Q', lat, -40.5, acc
+FROM (VALUES
+  -- Maria, 01/12: dia completo, 9h trabalhadas (7h-17h, almoco 1h) -> 60 min extra
+  ('00000000-0000-0000-0000-0000000000a1'::uuid, '00000000-0000-0000-0000-0000000000b1'::uuid, 'clock_in',    '2026-12-01', '07:00', -9.39::float8, 10::float8),
+  ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000b1', 'lunch_start', '2026-12-01', '12:00', -9.39, 10),
+  ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000b1', 'lunch_end',   '2026-12-01', '13:00', -9.39, 10),
+  ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000b1', 'clock_out',   '2026-12-01', '17:00', -9.39, 10),
+  -- Maria, 02/12: sem saida, uma batida sem localizacao
+  ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000b1', 'clock_in',    '2026-12-02', '07:10', NULL, NULL),
+  -- Ana, 01/12: 7h trabalhadas, sem almoco, entrada repetida e localizacao imprecisa
+  ('00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-0000000000b1', 'clock_in',    '2026-12-01', '08:00', -9.39, 500),
+  ('00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-0000000000b1', 'clock_in',    '2026-12-01', '08:01', -9.39, 10),
+  ('00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-0000000000b1', 'clock_out',   '2026-12-01', '15:00', -9.39, 10),
+  -- Joana (outro responsavel), 01/12
+  ('00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000b2', 'clock_in',    '2026-12-01', '06:00', -9.39, 10),
+  -- Batida de 23h30 em Recife: ja e dia seguinte em UTC, mas conta no dia 03 local
+  ('00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-0000000000b1', 'clock_in',    '2026-12-03', '23:30', -9.39, 10)
+) AS v(w, b, t, d, h, lat, acc);
+INSERT INTO public.justifications (worker_id, boss_id, absence_date, reason) VALUES
+  ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000b1', '2026-12-03', 'consulta medica'),
+  ('00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000b2', '2026-12-03', 'outro responsavel');
 
 CREATE TEMP TABLE t (name TEXT PRIMARY KEY, val TEXT);
 GRANT ALL ON t TO authenticated, anon, service_role;
@@ -25,30 +53,45 @@ EXCEPTION WHEN OTHERS THEN
   END IF;
 END $$;
 
--- 1) Chefe 1 gera a chave da Maria; Chefe 2 nao consegue.
+CREATE OR REPLACE FUNCTION pg_temp.check(cond BOOLEAN, msg TEXT, detail JSONB DEFAULT NULL) RETURNS VOID LANGUAGE plpgsql AS $$
+BEGIN
+  IF cond IS NOT TRUE THEN RAISE EXCEPTION '% %', msg, COALESCE(detail::text, ''); END IF;
+END $$;
+
+-- 1) Chefe 1 gera a propria chave pelo app; nao gera para outro.
 SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b1', false);
-INSERT INTO t SELECT 'tok', public.create_agent_token('00000000-0000-0000-0000-0000000000a1', 'WhatsApp da Maria');
-SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b2', false);
-SELECT pg_temp.expect_error($q$SELECT public.create_agent_token('00000000-0000-0000-0000-0000000000a1')$q$, 'nao encontrado');
+INSERT INTO t SELECT 'tok1', public.create_agent_token('Muse do Chefe 1');
+SELECT pg_temp.expect_error($q$SELECT public.create_agent_token('x', '00000000-0000-0000-0000-0000000000b2')$q$, 'si mesmo');
+-- Funcionaria logada (se um dia logar) nao gera chave.
+SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+SELECT pg_temp.expect_error($q$SELECT public.create_agent_token('x')$q$, 'Responsavel nao encontrado');
 RESET ROLE;
 
-DO $$ DECLARE v TEXT; BEGIN
-  SELECT val INTO v FROM t WHERE name = 'tok';
-  IF v !~ '^ph_[0-9a-f]{64}$' THEN RAISE EXCEPTION 'formato da chave: %', v; END IF;
-  IF EXISTS (SELECT 1 FROM public.agent_access_tokens WHERE token_hash = v) THEN
-    RAISE EXCEPTION 'chave salva em texto puro';
-  END IF;
-END $$;
-INSERT INTO t SELECT 'hash', encode(extensions.digest(val, 'sha256'), 'hex') FROM t WHERE name = 'tok';
+-- 2) Administrador gera a chave do Chefe 2 (SQL Editor / service_role).
+SELECT set_config('request.jwt.claim.sub', '', false);
+SET ROLE service_role;
+INSERT INTO t SELECT 'tok2', public.create_agent_token('Muse do Chefe 2', '00000000-0000-0000-0000-0000000000b2');
+SELECT pg_temp.expect_error($q$SELECT public.create_agent_token('x', '00000000-0000-0000-0000-0000000000a1')$q$, 'Responsavel nao encontrado');
+RESET ROLE;
 
--- 2) Funcoes agent_* nao sao chamaveis por anon/authenticated.
+-- anon nao gera chave nem chama funcoes do agente; authenticated nao chama as do agente.
 SET ROLE anon;
+SELECT pg_temp.expect_error($q$SELECT public.create_agent_token('x', '00000000-0000-0000-0000-0000000000b1')$q$, 'permission denied');
 SELECT pg_temp.expect_error($q$SELECT public.agent_whoami('x')$q$, 'permission denied');
 RESET ROLE;
 SET ROLE authenticated;
-SELECT pg_temp.expect_error($q$SELECT public.agent_register_time_log('x','clock_in','Q')$q$, 'permission denied');
+SELECT pg_temp.expect_error($q$SELECT public.agent_list_time_logs('x')$q$, 'permission denied');
+SELECT pg_temp.expect_error($q$SELECT * FROM public.agent_workdays('00000000-0000-0000-0000-0000000000b1', NULL, '2026-12-01', '2026-12-31')$q$, 'permission denied');
 RESET ROLE;
+
+DO $$ DECLARE v TEXT; BEGIN
+  SELECT val INTO v FROM t WHERE name = 'tok1';
+  PERFORM pg_temp.check(v ~ '^ph_[0-9a-f]{64}$', 'formato da chave');
+  PERFORM pg_temp.check(NOT EXISTS (SELECT 1 FROM public.agent_access_tokens WHERE token_hash = v), 'chave salva em texto puro');
+END $$;
+INSERT INTO t SELECT 'h1', encode(extensions.digest(val, 'sha256'), 'hex') FROM t WHERE name = 'tok1';
+INSERT INTO t SELECT 'h2', encode(extensions.digest(val, 'sha256'), 'hex') FROM t WHERE name = 'tok2';
 
 SET ROLE service_role;
 -- 3) Chave invalida -> 28000
@@ -57,129 +100,95 @@ DO $$ BEGIN
   RAISE EXCEPTION 'chave invalida passou';
 EXCEPTION WHEN invalid_authorization_specification THEN NULL; END $$;
 
--- 4) whoami
+-- 4) Cada responsavel ve so as suas funcionarias.
 DO $$ DECLARE r JSONB; BEGIN
-  r := public.agent_whoami((SELECT val FROM t WHERE name = 'hash'));
-  IF r->>'worker_name' <> 'Maria' THEN RAISE EXCEPTION 'whoami: %', r; END IF;
-END $$;
-
--- 5) Sem casas cadastradas: vale o QR global; QR errado e recusado.
-DO $$ DECLARE r JSONB; BEGIN
-  r := public.agent_register_time_log((SELECT val FROM t WHERE name = 'hash'), 'clock_in', 'PONTO_KITCHEN_2026');
-  IF (r->>'flagged')::boolean IS NOT TRUE OR NOT (r->'flag_reasons' ? 'no_location') THEN
-    RAISE EXCEPTION 'sem localizacao deveria marcar: %', r;
-  END IF;
-  IF (r->'flag_reasons' ? 'out_of_sequence') THEN RAISE EXCEPTION 'primeira entrada nao e fora de sequencia: %', r; END IF;
+  r := public.agent_whoami((SELECT val FROM t WHERE name = 'h1'));
+  PERFORM pg_temp.check(r->>'responsavel' = 'Chefe 1', 'whoami', r);
+  r := public.agent_list_workers((SELECT val FROM t WHERE name = 'h1'));
+  PERFORM pg_temp.check(jsonb_array_length(r->'funcionarias') = 2, 'chefe 1 tem 2 funcionarias', r);
+  PERFORM pg_temp.check(NOT (r::text LIKE '%Joana%'), 'chefe 1 viu a Joana', r);
+  r := public.agent_list_workers((SELECT val FROM t WHERE name = 'h2'));
+  PERFORM pg_temp.check(jsonb_array_length(r->'funcionarias') = 1 AND r::text LIKE '%Joana%', 'chefe 2', r);
 END $$;
 SELECT pg_temp.expect_error(
-  format($q$SELECT public.agent_register_time_log(%L, 'clock_out', 'OUTRO')$q$, (SELECT val FROM t WHERE name = 'hash')),
-  'QR Code nao reconhecido');
+  format($q$SELECT public.agent_list_time_logs(%L, '00000000-0000-0000-0000-0000000000a2', '2026-12-01', '2026-12-31')$q$, (SELECT val FROM t WHERE name = 'h1')),
+  'nao encontrada entre as suas');
 
--- 6) Repetir a mesma batida em 2 minutos devolve a mesma.
-DO $$ DECLARE r JSONB; n INT; BEGIN
-  r := public.agent_register_time_log((SELECT val FROM t WHERE name = 'hash'), 'clock_in', 'PONTO_KITCHEN_2026');
-  IF (r->>'duplicate')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'deveria ser duplicada: %', r; END IF;
-  SELECT count(*) INTO n FROM public.time_logs WHERE log_source = 'agent';
-  IF n <> 1 THEN RAISE EXCEPTION 'esperava 1 batida, achei %', n; END IF;
-END $$;
-RESET ROLE;
-
--- 7) Chefe 1 cadastra a casa com localizacao e raio de 100 m.
-SET ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b1', false);
-INSERT INTO public.clock_sites (boss_id, name, qr_code_value, latitude, longitude, radius_meters)
-VALUES ('00000000-0000-0000-0000-0000000000b1', 'Casa da vovo', 'CASA_VOVO_01', -9.3891, -40.5030, 100);
--- RLS: chefe 2 nao ve a casa nem a chave
-SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b2', false);
-DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM public.clock_sites) THEN RAISE EXCEPTION 'RLS clock_sites vazou'; END IF;
-  IF EXISTS (SELECT 1 FROM public.agent_access_tokens) THEN RAISE EXCEPTION 'RLS tokens vazou'; END IF;
-END $$;
-SELECT pg_temp.expect_error($q$INSERT INTO public.clock_sites (boss_id, name, qr_code_value) VALUES ('00000000-0000-0000-0000-0000000000b1', 'x', 'y')$q$, 'row-level security');
-RESET ROLE;
-
--- A primeira entrada fica 10 minutos no passado, fora da janela de repeticao.
-UPDATE public.time_logs SET logged_at = now() - interval '10 minutes';
-
-SET ROLE service_role;
--- 8) Com casa cadastrada, o QR global deixa de valer.
-SELECT pg_temp.expect_error(
-  format($q$SELECT public.agent_register_time_log(%L, 'lunch_start', 'PONTO_KITCHEN_2026', -9.3891, -40.5030, 10)$q$, (SELECT val FROM t WHERE name = 'hash')),
-  'QR Code nao reconhecido');
-
--- 9) Dentro do raio, precisao boa, sequencia certa: nao marca.
+-- 5) Marcacoes por periodo, no fuso de Recife.
 DO $$ DECLARE r JSONB; BEGIN
-  r := public.agent_register_time_log((SELECT val FROM t WHERE name = 'hash'), 'lunch_start', 'CASA_VOVO_01',
-       -9.3893, -40.5031, 15, now(), 'almoco');
-  IF (r->>'flagged')::boolean THEN RAISE EXCEPTION 'nao deveria marcar: %', r; END IF;
-  IF r->>'site_name' <> 'Casa da vovo' THEN RAISE EXCEPTION 'casa: %', r; END IF;
+  r := public.agent_list_time_logs((SELECT val FROM t WHERE name = 'h1'), NULL, '2026-12-01', '2026-12-01');
+  PERFORM pg_temp.check(jsonb_array_length(r->'marcacoes') = 7, 'chefe 1 em 01/12 tem 7 batidas', r);
+  PERFORM pg_temp.check(r->'marcacoes'->0->>'horario' = '2026-12-01 07:00', 'horario local', r);
+  r := public.agent_list_time_logs((SELECT val FROM t WHERE name = 'h1'), '00000000-0000-0000-0000-0000000000a3', '2026-12-03', '2026-12-03');
+  PERFORM pg_temp.check(jsonb_array_length(r->'marcacoes') = 1 AND r->'marcacoes'->0->>'horario' = '2026-12-03 23:30', 'batida das 23h30 no dia local', r);
 END $$;
 
--- 10) Longe (~2 km) e fora de sequencia (clock_in apos lunch_start): marca os dois, nao bloqueia.
-DO $$ DECLARE r JSONB; BEGIN
-  r := public.agent_register_time_log((SELECT val FROM t WHERE name = 'hash'), 'clock_in', 'CASA_VOVO_01',
-       -9.4071, -40.5030, 15);
-  IF NOT (r->'flag_reasons' ? 'outside_radius') OR NOT (r->'flag_reasons' ? 'out_of_sequence') THEN
-    RAISE EXCEPTION 'esperava outside_radius e out_of_sequence: %', r;
-  END IF;
-END $$;
-
--- 11) Precisao ruim e localizacao velha.
-DO $$ DECLARE r JSONB; BEGIN
-  r := public.agent_register_time_log((SELECT val FROM t WHERE name = 'hash'), 'clock_out', 'CASA_VOVO_01',
-       -9.3891, -40.5030, 500, now() - interval '1 hour');
-  IF NOT (r->'flag_reasons' ? 'low_accuracy') OR NOT (r->'flag_reasons' ? 'stale_location') THEN
-    RAISE EXCEPTION 'esperava low_accuracy e stale_location: %', r;
-  END IF;
-END $$;
-
--- 12) Entradas invalidas.
-SELECT pg_temp.expect_error(
-  format($q$SELECT public.agent_register_time_log(%L, 'entrada', 'CASA_VOVO_01')$q$, (SELECT val FROM t WHERE name = 'hash')),
-  'Tipo de batida invalido');
-SELECT pg_temp.expect_error(
-  format($q$SELECT public.agent_register_time_log(%L, 'lunch_end', 'CASA_VOVO_01', -9.3, NULL)$q$, (SELECT val FROM t WHERE name = 'hash')),
-  'latitude e longitude juntas');
-
--- 13) Listar so as proprias batidas de hoje.
-DO $$ DECLARE r JSONB; BEGIN
-  r := public.agent_list_time_logs((SELECT val FROM t WHERE name = 'hash'));
-  IF jsonb_array_length(r->'logs') <> 4 THEN RAISE EXCEPTION 'esperava 4 batidas: %', r; END IF;
+-- 6) Horas e extras.
+DO $$ DECLARE r JSONB; maria JSONB; ana JSONB; BEGIN
+  r := public.agent_hours_summary((SELECT val FROM t WHERE name = 'h1'), NULL, '2026-12-01', '2026-12-31', 480);
+  SELECT x INTO maria FROM jsonb_array_elements(r->'funcionarias') x WHERE x->>'funcionaria' = 'Maria';
+  SELECT x INTO ana FROM jsonb_array_elements(r->'funcionarias') x WHERE x->>'funcionaria' = 'Ana';
+  PERFORM pg_temp.check((maria->>'minutos_trabalhados')::int = 540, 'Maria 540 min', maria);
+  PERFORM pg_temp.check((maria->>'minutos_extras')::int = 60, 'Maria 60 extra', maria);
+  PERFORM pg_temp.check((maria->>'dias_com_batida')::int = 2 AND (maria->>'dias_com_horas_calculadas')::int = 1, 'Maria dias', maria);
+  PERFORM pg_temp.check((ana->>'minutos_trabalhados')::int = 420 AND (ana->>'minutos_extras')::int = 0, 'Ana 420 min', ana);
+  PERFORM pg_temp.check((ana->>'minutos_abaixo_da_jornada')::int = 60, 'Ana 60 abaixo', ana);
+  r := public.agent_hours_summary((SELECT val FROM t WHERE name = 'h1'), NULL, '2026-12-01', '2026-12-31', 420);
+  SELECT x INTO ana FROM jsonb_array_elements(r->'funcionarias') x WHERE x->>'funcionaria' = 'Ana';
+  PERFORM pg_temp.check((ana->>'minutos_extras')::int = 0 AND (ana->>'minutos_abaixo_da_jornada')::int = 0, 'Ana jornada 420', ana);
 END $$;
 SELECT pg_temp.expect_error(
-  format($q$SELECT public.agent_list_time_logs(%L, '2026-01-01', '2026-03-01')$q$, (SELECT val FROM t WHERE name = 'hash')),
+  format($q$SELECT public.agent_hours_summary(%L, NULL, '2026-12-01', '2026-12-31', 5000)$q$, (SELECT val FROM t WHERE name = 'h1')),
+  'Jornada diaria');
+SELECT pg_temp.expect_error(
+  format($q$SELECT public.agent_hours_summary(%L, NULL, '2026-01-01', '2026-12-31')$q$, (SELECT val FROM t WHERE name = 'h1')),
   'Periodo maximo');
+SELECT pg_temp.expect_error(
+  format($q$SELECT public.agent_list_time_logs(%L, NULL, '2026-12-31', '2026-12-01')$q$, (SELECT val FROM t WHERE name = 'h1')),
+  'antes da inicial');
 
--- 14) As batidas entram com origem agent, sem foto, e o last_used_at e atualizado.
-DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM public.time_logs WHERE log_source <> 'agent' OR photo_skipped_reason <> 'agent_mcp') THEN
-    RAISE EXCEPTION 'origem ou foto errada';
-  END IF;
-  IF (SELECT last_used_at FROM public.agent_access_tokens LIMIT 1) IS NULL THEN RAISE EXCEPTION 'last_used_at'; END IF;
+-- 7) Inconsistencias e faltas justificadas, so do proprio responsavel.
+DO $$ DECLARE r JSONB; BEGIN
+  r := public.agent_inconsistencies((SELECT val FROM t WHERE name = 'h1'), NULL, '2026-12-01', '2026-12-03');
+  PERFORM pg_temp.check(r::text LIKE '%sem saida%', 'sem saida', r);
+  PERFORM pg_temp.check(r::text LIKE '%batida sem localizacao%', 'sem localizacao', r);
+  PERFORM pg_temp.check(r::text LIKE '%batida repetida%', 'repetida', r);
+  PERFORM pg_temp.check(r::text LIKE '%localizacao imprecisa%', 'imprecisa', r);
+  PERFORM pg_temp.check(jsonb_array_length(r->'faltas_justificadas') = 1 AND r::text LIKE '%consulta medica%', 'justificativa', r);
+  PERFORM pg_temp.check(NOT (r::text LIKE '%outro responsavel%') AND NOT (r::text LIKE '%Joana%'), 'vazou do chefe 2', r);
+  -- Maria 01/12 estava completa: nao pode aparecer nesse dia.
+  PERFORM pg_temp.check(NOT EXISTS (
+    SELECT 1 FROM jsonb_array_elements(r->'inconsistencias') x
+    WHERE x->>'funcionaria' = 'Maria' AND x->>'dia' = '2026-12-01'), 'dia completo marcado', r);
 END $$;
 RESET ROLE;
 
--- 15) Revogar: chefe revoga e a chave para de funcionar. Desativar o funcionario tambem.
+-- 8) last_used_at atualizado; revogar e desativar bloqueiam.
+DO $$ BEGIN
+  PERFORM pg_temp.check((SELECT last_used_at FROM public.agent_access_tokens WHERE label = 'Muse do Chefe 1') IS NOT NULL, 'last_used_at');
+END $$;
 SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b2', false);
-SELECT pg_temp.expect_error($q$SELECT public.revoke_agent_token((SELECT id FROM public.agent_access_tokens LIMIT 1))$q$, 'nao encontrada');
-RESET ROLE;
-UPDATE public.profiles SET active = FALSE WHERE id = '00000000-0000-0000-0000-0000000000a1';
-SET ROLE service_role;
-SELECT pg_temp.expect_error(format($q$SELECT public.agent_whoami(%L)$q$, (SELECT val FROM t WHERE name = 'hash')), 'invalida ou revogada');
-RESET ROLE;
-UPDATE public.profiles SET active = TRUE WHERE id = '00000000-0000-0000-0000-0000000000a1';
-SET ROLE authenticated;
+SELECT pg_temp.expect_error($q$SELECT public.revoke_agent_token((SELECT id FROM public.agent_access_tokens WHERE label = 'Muse do Chefe 1'))$q$, 'nao encontrada');
+-- RLS: chefe 2 so ve a propria chave.
+DO $$ BEGIN
+  PERFORM pg_temp.check((SELECT count(*) FROM public.agent_access_tokens) = 1, 'RLS tokens');
+END $$;
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b1', false);
 SELECT public.revoke_agent_token(id) FROM public.agent_access_tokens;
 RESET ROLE;
+SELECT set_config('request.jwt.claim.sub', '', false);
 SET ROLE service_role;
-SELECT pg_temp.expect_error(format($q$SELECT public.agent_whoami(%L)$q$, (SELECT val FROM t WHERE name = 'hash')), 'invalida ou revogada');
+SELECT pg_temp.expect_error(format($q$SELECT public.agent_whoami(%L)$q$, (SELECT val FROM t WHERE name = 'h1')), 'invalida ou revogada');
+RESET ROLE;
+UPDATE public.profiles SET active = FALSE WHERE id = '00000000-0000-0000-0000-0000000000b2';
+SET ROLE service_role;
+SELECT pg_temp.expect_error(format($q$SELECT public.agent_whoami(%L)$q$, (SELECT val FROM t WHERE name = 'h2')), 'invalida ou revogada');
 RESET ROLE;
 
--- 16) distance_meters: 1 grau de latitude ~ 111 km
+-- 9) Nada de escrita: nenhuma funcao do agente altera time_logs.
 DO $$ BEGIN
-  IF abs(public.distance_meters(0, 0, 1, 0) - 111195) > 50 THEN RAISE EXCEPTION 'haversine'; END IF;
+  PERFORM pg_temp.check((SELECT count(*) FROM public.time_logs) = 10, 'time_logs mudou');
 END $$;
 
 \echo 'agent_mcp_test: todos os cenarios passaram'

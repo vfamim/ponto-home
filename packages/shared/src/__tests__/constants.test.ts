@@ -68,7 +68,7 @@ describe('types', () => {
   });
 
   it('LogSource type accepts valid values', () => {
-    const sources: LogSource[] = ['app', 'manual', 'offline_sync', 'agent'];
-    expect(sources).toHaveLength(4);
+    const sources: LogSource[] = ['app', 'manual', 'offline_sync'];
+    expect(sources).toHaveLength(3);
   });
 });

@@ -1,12 +1,14 @@
 // Servidor MCP (Model Context Protocol) do Ponto Home, sem estado, via HTTP
-// "streamable". Este arquivo nao depende de Deno nem do Supabase: recebe um
-// `Backend` que fala com o banco, o que deixa a logica testavel em Node.
+// "streamable", mais uma API REST equivalente. So leitura, para os
+// responsaveis: cada chave pertence a um responsavel e so enxerga as
+// funcionarias dele. Este arquivo nao depende de Deno nem do Supabase:
+// recebe um `Backend` que fala com o banco, o que deixa a logica testavel.
 //
-// O agente (ex.: Muse) so repassa dados. Toda regra fica no Postgres
+// Toda regra (quem ve o que, calculo de horas) fica no Postgres
 // (funcoes agent_* da migration 014).
 
 export const SERVER_NAME = 'ponto-home';
-export const SERVER_VERSION = '0.1.0';
+export const SERVER_VERSION = '0.2.0';
 
 export const SUPPORTED_PROTOCOL_VERSIONS = [
   '2025-11-25',
@@ -15,24 +17,17 @@ export const SUPPORTED_PROTOCOL_VERSIONS = [
   '2024-11-05',
 ];
 
-export type LogType = 'clock_in' | 'clock_out' | 'lunch_start' | 'lunch_end';
-
-export interface RegisterInput {
-  log_type: LogType;
-  qr_code_value: string;
-  latitude?: number;
-  longitude?: number;
-  accuracy_meters?: number;
-  captured_at?: string;
-  notes?: string;
+export interface PeriodInput {
+  funcionaria_id?: string;
+  de?: string;
+  ate?: string;
 }
 
-export interface ListInput {
-  from?: string;
-  to?: string;
+export interface HoursInput extends PeriodInput {
+  jornada_diaria_minutos?: number;
 }
 
-/** Erro de negocio vindo do banco (QR errado, chave revogada, etc.). */
+/** Erro de negocio vindo do banco (periodo invalido, chave revogada, etc.). */
 export class BackendError extends Error {
   readonly unauthorized: boolean;
   constructor(message: string, unauthorized = false) {
@@ -44,8 +39,10 @@ export class BackendError extends Error {
 
 export interface Backend {
   whoami(tokenHash: string): Promise<unknown>;
-  registerTimeLog(tokenHash: string, input: RegisterInput): Promise<unknown>;
-  listTimeLogs(tokenHash: string, input: ListInput): Promise<unknown>;
+  listWorkers(tokenHash: string): Promise<unknown>;
+  listTimeLogs(tokenHash: string, input: PeriodInput): Promise<unknown>;
+  hoursSummary(tokenHash: string, input: HoursInput): Promise<unknown>;
+  inconsistencies(tokenHash: string, input: PeriodInput): Promise<unknown>;
 }
 
 interface JsonRpcRequest {
@@ -57,84 +54,74 @@ interface JsonRpcRequest {
 
 type JsonRpcId = string | number | null;
 
-const LOG_TYPES: LogType[] = ['clock_in', 'clock_out', 'lunch_start', 'lunch_end'];
+const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+
+const PERIOD_PROPS = {
+        funcionaria_id: { type: 'string', description: 'Id vindo de listar_funcionarias. Sem ele, todas as suas.' },
+        de: { type: 'string', format: 'date', description: 'Data inicial AAAA-MM-DD.' },
+        ate: { type: 'string', format: 'date', description: 'Data final AAAA-MM-DD.' },
+      };
 
 export const TOOLS = [
   {
-    name: 'registrar_ponto',
-    title: 'Registrar batida de ponto',
-    description:
-      'Registra uma batida de ponto do funcionario dono desta conexao. ' +
-      'Peca ao funcionario o texto do QR Code impresso da casa e a localizacao atual ' +
-      '(compartilhada pelo WhatsApp). Nao invente valores: envie exatamente o que recebeu. ' +
-      'O servidor decide se a batida vale; QR errado e recusado e localizacao estranha ' +
-      'fica marcada para o administrador revisar.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        log_type: {
-          type: 'string',
-          enum: LOG_TYPES,
-          description:
-            'clock_in = entrada, lunch_start = saida para almoco, lunch_end = volta do almoco, clock_out = saida.',
-        },
-        qr_code_value: {
-          type: 'string',
-          description: 'Texto lido do QR Code impresso na casa.',
-        },
-        latitude: { type: 'number', minimum: -90, maximum: 90 },
-        longitude: { type: 'number', minimum: -180, maximum: 180 },
-        accuracy_meters: {
-          type: 'number',
-          minimum: 0,
-          description: 'Precisao da localizacao em metros, se o aparelho informar.',
-        },
-        captured_at: {
-          type: 'string',
-          format: 'date-time',
-          description: 'Quando a localizacao foi obtida (ISO 8601), se souber.',
-        },
-        notes: {
-          type: 'string',
-          maxLength: 500,
-          description: 'Observacao ou justificativa do funcionario, opcional.',
-        },
-      },
-      required: ['log_type', 'qr_code_value'],
-      additionalProperties: false,
-    },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  },
-  {
-    name: 'consultar_minhas_batidas',
-    title: 'Consultar minhas batidas',
-    description:
-      'Lista as batidas do proprio funcionario num periodo (padrao: hoje, fuso America/Recife). ' +
-      'Maximo de 31 dias.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        from: { type: 'string', format: 'date', description: 'Data inicial AAAA-MM-DD.' },
-        to: { type: 'string', format: 'date', description: 'Data final AAAA-MM-DD.' },
-      },
-      additionalProperties: false,
-    },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  },
-  {
     name: 'quem_sou_eu',
     title: 'Quem sou eu',
-    description: 'Mostra o nome do funcionario ligado a esta conexao e as casas cadastradas.',
+    description: 'Mostra o nome do responsavel dono desta conexao e o tipo de acesso (somente leitura).',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    annotations: READ_ONLY,
+  },
+  {
+    name: 'listar_funcionarias',
+    title: 'Listar funcionarias',
+    description: 'Lista as funcionarias deste responsavel, com o id usado nas outras ferramentas.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: READ_ONLY,
+  },
+  {
+    name: 'consultar_marcacoes',
+    title: 'Consultar marcacoes',
+    description:
+      'Lista as batidas (entrada, almoco, saida) num periodo, em horario de Recife. ' +
+      'Padrao: hoje. Maximo de 93 dias.',
+    inputSchema: { type: 'object', properties: PERIOD_PROPS, additionalProperties: false },
+    annotations: READ_ONLY,
+  },
+  {
+    name: 'resumo_de_horas',
+    title: 'Resumo de horas e extras',
+    description:
+      'Soma as horas trabalhadas e as extras por funcionaria e por dia. Padrao: do dia 1 do mes ate hoje. ' +
+      'Horas do dia = ultima saida - primeira entrada - almoco. Extra = o que passa da jornada diaria ' +
+      '(padrao 480 minutos). Dias sem entrada ou sem saida ficam sem calculo.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...PERIOD_PROPS,
+        jornada_diaria_minutos: {
+          type: 'integer', minimum: 60, maximum: 720,
+          description: 'Jornada diaria em minutos. Padrao 480 (8 horas).',
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+  },
+  {
+    name: 'listar_inconsistencias',
+    title: 'Listar inconsistencias',
+    description:
+      'Dias com algo fora do normal: sem entrada, sem saida, almoco sem volta, batida repetida, ' +
+      'batida sem localizacao ou com localizacao imprecisa. Traz tambem as faltas justificadas. ' +
+      'Padrao: ultimos 7 dias.',
+    inputSchema: { type: 'object', properties: PERIOD_PROPS, additionalProperties: false },
+    annotations: READ_ONLY,
   },
 ];
 
 const INSTRUCTIONS =
-  'Ponto Home: registro de ponto de funcionarios domesticos. Voce so repassa dados. ' +
-  'Para bater o ponto, peca a foto ou o texto do QR Code da casa e a localizacao atual, ' +
-  'e chame registrar_ponto. Conte ao funcionario o horario registrado e, se a batida ' +
-  'vier marcada (flagged), diga que o administrador vai revisar.';
+  'Ponto Home: consulta do ponto das funcionarias domesticas deste responsavel. Somente leitura: ' +
+  'nao da para registrar, editar ou apagar batidas por aqui. Horarios em America/Recife. ' +
+  'Para falar de uma funcionaria, use listar_funcionarias e passe o funcionaria_id.';
 
 function rpcResult(id: JsonRpcId, result: unknown) {
   return { jsonrpc: '2.0' as const, id, result };
@@ -154,67 +141,48 @@ function toolText(payload: unknown, isError = false) {
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function isFiniteNumber(v: unknown): v is number {
-  return typeof v === 'number' && Number.isFinite(v);
-}
-
-/** Valida formato apenas. Regras de negocio ficam no banco. */
-export function parseRegisterInput(args: Record<string, unknown>): RegisterInput | string {
-  const allowed = new Set([
-    'log_type', 'qr_code_value', 'latitude', 'longitude', 'accuracy_meters', 'captured_at', 'notes',
-  ]);
+/** Valida formato apenas. Regras (quem ve o que, limite do periodo) ficam no banco. */
+export function parsePeriodInput(args: Record<string, unknown>, extra: string[] = []): PeriodInput | string {
+  const allowed = new Set(['funcionaria_id', 'de', 'ate', ...extra]);
   for (const key of Object.keys(args)) {
     if (!allowed.has(key)) return `Campo desconhecido: ${key}`;
   }
-  const { log_type, qr_code_value, latitude, longitude, accuracy_meters, captured_at, notes } = args;
-  if (typeof log_type !== 'string' || !LOG_TYPES.includes(log_type as LogType)) {
-    return 'log_type deve ser clock_in, clock_out, lunch_start ou lunch_end';
+  const out: PeriodInput = {};
+  const id = args.funcionaria_id;
+  if (id !== undefined && id !== null && id !== '') {
+    if (typeof id !== 'string' || !UUID_RE.test(id)) return 'funcionaria_id invalido: use o id de listar_funcionarias';
+    out.funcionaria_id = id.toLowerCase();
   }
-  if (typeof qr_code_value !== 'string' || qr_code_value.trim() === '' || qr_code_value.length > 200) {
-    return 'qr_code_value e obrigatorio (texto do QR Code)';
-  }
-  if ((latitude === undefined) !== (longitude === undefined)) {
-    return 'Envie latitude e longitude juntas';
-  }
-  if (latitude !== undefined && (!isFiniteNumber(latitude) || latitude < -90 || latitude > 90)) {
-    return 'latitude invalida';
-  }
-  if (longitude !== undefined && (!isFiniteNumber(longitude) || longitude < -180 || longitude > 180)) {
-    return 'longitude invalida';
-  }
-  if (accuracy_meters !== undefined && (!isFiniteNumber(accuracy_meters) || accuracy_meters < 0)) {
-    return 'accuracy_meters invalido';
-  }
-  if (captured_at !== undefined && (typeof captured_at !== 'string' || Number.isNaN(Date.parse(captured_at)))) {
-    return 'captured_at deve ser data e hora ISO 8601';
-  }
-  if (notes !== undefined && (typeof notes !== 'string' || notes.length > 500)) {
-    return 'notes deve ser texto de ate 500 caracteres';
-  }
-  const input: RegisterInput = { log_type: log_type as LogType, qr_code_value: qr_code_value.trim() };
-  if (latitude !== undefined) input.latitude = latitude as number;
-  if (longitude !== undefined) input.longitude = longitude as number;
-  if (accuracy_meters !== undefined) input.accuracy_meters = accuracy_meters as number;
-  if (captured_at !== undefined) input.captured_at = captured_at as string;
-  if (notes !== undefined && (notes as string).trim() !== '') input.notes = (notes as string).trim();
-  return input;
-}
-
-export function parseListInput(args: Record<string, unknown>): ListInput | string {
-  for (const key of Object.keys(args)) {
-    if (key !== 'from' && key !== 'to') return `Campo desconhecido: ${key}`;
-  }
-  const out: ListInput = {};
-  for (const key of ['from', 'to'] as const) {
+  for (const key of ['de', 'ate'] as const) {
     const v = args[key];
-    if (v === undefined) continue;
+    if (v === undefined || v === null || v === '') continue;
     if (typeof v !== 'string' || !DATE_RE.test(v) || Number.isNaN(Date.parse(v))) {
       return `${key} deve ser uma data AAAA-MM-DD`;
     }
     out[key] = v;
   }
   return out;
+}
+
+export function parseHoursInput(args: Record<string, unknown>): HoursInput | string {
+  const base = parsePeriodInput(args, ['jornada_diaria_minutos']);
+  if (typeof base === 'string') return base;
+  const out: HoursInput = { ...base };
+  const j = args.jornada_diaria_minutos;
+  if (j !== undefined && j !== null && j !== '') {
+    const n = typeof j === 'string' ? Number(j) : j;
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < 60 || n > 720) {
+      return 'jornada_diaria_minutos deve ser um inteiro entre 60 e 720';
+    }
+    out.jornada_diaria_minutos = n;
+  }
+  return out;
+}
+
+function noArgs(args: Record<string, unknown>): string | null {
+  return Object.keys(args).length > 0 ? 'Esta ferramenta nao recebe parametros' : null;
 }
 
 async function callTool(
@@ -225,19 +193,31 @@ async function callTool(
 ) {
   try {
     switch (name) {
-      case 'registrar_ponto': {
-        const input = parseRegisterInput(args);
-        if (typeof input === 'string') return toolText(input, true);
-        return toolText(await backend.registerTimeLog(tokenHash, input));
+      case 'quem_sou_eu': {
+        const bad = noArgs(args);
+        if (bad) return toolText(bad, true);
+        return toolText(await backend.whoami(tokenHash));
       }
-      case 'consultar_minhas_batidas': {
-        const input = parseListInput(args);
+      case 'listar_funcionarias': {
+        const bad = noArgs(args);
+        if (bad) return toolText(bad, true);
+        return toolText(await backend.listWorkers(tokenHash));
+      }
+      case 'consultar_marcacoes': {
+        const input = parsePeriodInput(args);
         if (typeof input === 'string') return toolText(input, true);
         return toolText(await backend.listTimeLogs(tokenHash, input));
       }
-      case 'quem_sou_eu':
-        if (Object.keys(args).length > 0) return toolText('Esta ferramenta nao recebe parametros', true);
-        return toolText(await backend.whoami(tokenHash));
+      case 'resumo_de_horas': {
+        const input = parseHoursInput(args);
+        if (typeof input === 'string') return toolText(input, true);
+        return toolText(await backend.hoursSummary(tokenHash, input));
+      }
+      case 'listar_inconsistencias': {
+        const input = parsePeriodInput(args);
+        if (typeof input === 'string') return toolText(input, true);
+        return toolText(await backend.inconsistencies(tokenHash, input));
+      }
       default:
         return null;
     }
@@ -359,39 +339,43 @@ async function authenticate(req: Request, backend: Backend): Promise<string | Re
 
 /**
  * API REST simples, para quando o agente prefere um "conector de API" a um
- * servidor MCP. Mesmas regras: o banco decide.
- *   GET  /api/eu                      -> quem_sou_eu
- *   POST /api/batidas  {log_type,...}  -> registrar_ponto
- *   GET  /api/batidas?from=&to=       -> consultar_minhas_batidas
+ * servidor MCP. Mesmas regras e mesmo formato de resposta. So GET.
+ *   GET /api/eu
+ *   GET /api/funcionarias
+ *   GET /api/marcacoes?funcionaria_id=&de=&ate=
+ *   GET /api/horas?funcionaria_id=&de=&ate=&jornada_diaria_minutos=
+ *   GET /api/inconsistencias?funcionaria_id=&de=&ate=
  */
 async function handleRest(req: Request, route: string, backend: Backend, tokenHash: string): Promise<Response> {
   const fail = (status: number, message: string) => jsonResponse(status, { error: message });
+  if (req.method !== 'GET') {
+    return jsonResponse(405, { error: 'Somente leitura: use GET' }, { Allow: 'GET' });
+  }
+  const args: Record<string, unknown> = {};
+  new URL(req.url).searchParams.forEach((value, key) => {
+    args[key] = value;
+  });
   try {
-    if (route === '/api/eu' && req.method === 'GET') {
-      return jsonResponse(200, await backend.whoami(tokenHash));
-    }
-    if (route === '/api/batidas' && req.method === 'GET') {
-      const params = new URL(req.url).searchParams;
-      const args: Record<string, unknown> = {};
-      for (const key of ['from', 'to']) {
-        const v = params.get(key);
-        if (v !== null) args[key] = v;
+    switch (route) {
+      case '/api/eu':
+        return jsonResponse(200, await backend.whoami(tokenHash));
+      case '/api/funcionarias':
+        return jsonResponse(200, await backend.listWorkers(tokenHash));
+      case '/api/marcacoes': {
+        const input = parsePeriodInput(args);
+        if (typeof input === 'string') return fail(400, input);
+        return jsonResponse(200, await backend.listTimeLogs(tokenHash, input));
       }
-      const input = parseListInput(args);
-      if (typeof input === 'string') return fail(400, input);
-      return jsonResponse(200, await backend.listTimeLogs(tokenHash, input));
-    }
-    if (route === '/api/batidas' && req.method === 'POST') {
-      let body: unknown;
-      try {
-        body = await req.json();
-      } catch {
-        return fail(400, 'JSON invalido');
+      case '/api/horas': {
+        const input = parseHoursInput(args);
+        if (typeof input === 'string') return fail(400, input);
+        return jsonResponse(200, await backend.hoursSummary(tokenHash, input));
       }
-      if (body === null || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'Envie um objeto JSON');
-      const input = parseRegisterInput(body as Record<string, unknown>);
-      if (typeof input === 'string') return fail(400, input);
-      return jsonResponse(201, await backend.registerTimeLog(tokenHash, input));
+      case '/api/inconsistencias': {
+        const input = parsePeriodInput(args);
+        if (typeof input === 'string') return fail(400, input);
+        return jsonResponse(200, await backend.inconsistencies(tokenHash, input));
+      }
     }
   } catch (err) {
     if (err instanceof BackendError && !err.unauthorized) return fail(422, err.message);

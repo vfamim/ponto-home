@@ -51,5 +51,14 @@ CREATE TABLE public.app_config (
   value JSONB NOT NULL DEFAULT '{}'::jsonb,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-INSERT INTO public.app_config (key, value) VALUES ('kitchen_qr_code', '"PONTO_KITCHEN_2026"');
+INSERT INTO public.app_config (key, value) VALUES ('kitchen_qr_code', '"QR_DE_TESTE"');
+CREATE TABLE public.justifications (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  worker_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  boss_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  absence_date DATE NOT NULL,
+  reason TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
