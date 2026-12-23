@@ -201,7 +201,8 @@ export default function WorkerClock() {
       });
 
       if (rpcError) {
-        throw new Error(rpcError.message);
+        // PIN recusado chega como lista vazia com HTTP 403, sem mensagem (migration 014).
+        throw new Error(rpcError.message || 'PIN inválido. Saia e entre de novo com o seu PIN.');
       }
 
       // Feedback tátil de sucesso duplo

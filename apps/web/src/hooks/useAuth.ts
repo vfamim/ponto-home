@@ -51,7 +51,9 @@ console.log('Login sucesso:', data.user?.email);
 };
 
 const resetPassword = async (email: string) => {
-  const { error } = await supabase.auth.resetPasswordForEmail(email);
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: `${window.location.origin}/nova-senha`,
+  });
   if (error) {
     throw new Error(mapAuthError(error.message));
   }
@@ -66,10 +68,17 @@ const resetPassword = async (email: string) => {
     if (error) throw new Error(mapAuthError(error.message));
   };
 
+  const updatePassword = async (password: string) => {
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error?.code === 'same_password') throw new Error('Escolha uma senha diferente da atual.');
+    if (error?.code === 'weak_password') throw new Error('Senha fraca. Use mais caracteres, com letras e números.');
+    if (error) throw new Error(mapAuthError(error.message));
+  };
+
   const signOut = async () => {
     await supabase.auth.signOut();
     setUser(null);
   };
 
-  return { user, loading, signIn, signUp, signOut, resetPassword };
+  return { user, loading, signIn, signUp, signOut, resetPassword, updatePassword };
 }

@@ -18,14 +18,14 @@ export default defineConfig({
       reporter: ['text-summary', 'html'],
       include: ['src/**/*.{ts,tsx}'],
       exclude: ['src/__tests__/**', 'src/main.tsx'],
-      // Só sobem. O geral é baixo porque o painel ainda quase não tem testes.
+      // Só sobem.
       thresholds: {
-        statements: 31,
-        branches: 28,
-        functions: 26,
-        lines: 32,
-        // Fluxo crítico: acesso e batida de ponto.
-        'src/{pages/WorkerClock,pages/WorkerPinLogin,components/ProtectedRoute,lib/csv}.{ts,tsx}': {
+        statements: 60,
+        branches: 54,
+        functions: 61,
+        lines: 61,
+        // Fluxo crítico: acesso, batida de ponto e jornada.
+        'src/{pages/WorkerClock,pages/WorkerPinLogin,components/ProtectedRoute,components/SchedulePanel,components/JustifyPanel,lib/csv,lib/schedule}.{ts,tsx}': {
           statements: 80,
           branches: 70,
           functions: 70,

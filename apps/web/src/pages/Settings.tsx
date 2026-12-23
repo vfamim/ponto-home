@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
@@ -90,7 +91,7 @@ export default function SettingsPage() {
         <button
           type="submit"
           disabled={saving}
-          className="w-full bg-emerald-450 hover:bg-emerald-555 text-slate-950 py-3 px-4 rounded-xl font-black text-sm shadow-md shadow-emerald-400/5 transition-colors cursor-pointer"
+          className="w-full bg-emerald-400 hover:bg-emerald-500 text-slate-950 py-3 px-4 rounded-xl font-black text-sm shadow-md shadow-emerald-400/5 transition-colors cursor-pointer"
         >
           {saving ? 'Salvando...' : 'Salvar Alterações'}
         </button>
@@ -126,6 +127,7 @@ export default function SettingsPage() {
         <div className="bg-slate-900/30 border border-slate-850 p-5 rounded-2xl flex flex-col gap-1 shadow-sm">
           <p className="text-xs text-slate-500 font-bold uppercase tracking-wider">Logado como</p>
           <p className="text-sm font-semibold text-slate-300">{user.email}</p>
+          <Link to="/nova-senha" className="text-sm font-bold text-emerald-400 hover:underline mt-1">Trocar minha senha</Link>
         </div>
       )}
     </div>

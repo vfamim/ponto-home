@@ -54,5 +54,5 @@ export type VerifyPinResult = VerifyPinResultRow[];
 export interface WorkerStatus {
   profile: Profile;
   last_log: TimeLog | null;
-  status: 'clocked_in' | 'clocked_out' | 'on_lunch' | 'absent';
+  status: 'clocked_in' | 'clocked_out' | 'on_lunch' | 'absent' | 'day_off';
 }

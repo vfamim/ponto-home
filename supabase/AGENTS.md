@@ -6,7 +6,7 @@ O projeto de produção também guarda as tabelas de outro sistema (PulseLab). O
 
 - **Nunca** rode `supabase db push`, `db reset` ou `migration repair` contra produção.
 - Cada migration é aplicada à mão, uma por vez, por quem é dono do banco.
-- Toque só nos objetos do Ponto Home: `profiles`, `time_logs`, `app_config`, `justifications`, `boss_assistant_delegations` e o que tiver prefixo `jaime_`.
+- Toque só nos objetos do Ponto Home: `profiles`, `time_logs`, `app_config`, `justifications`, `pin_attempts`, `work_schedules`, `work_schedule_days`, `attendance_days`.
 
 ## Regras para migrations
 

@@ -1,7 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { ScheduleFields } from '@/components/ScheduleFields';
+import { emptySchedule, hasWorkDays, validateSchedule, type ScheduleDraft } from '@/lib/schedule';
+import { fetchLunchMinutes } from '@/lib/scheduleApi';
 
 interface WorkerFormProps {
-  onSubmit: (data: { full_name: string; pin_code: string; phone: string }) => Promise<void>;
+  onSubmit: (data: { full_name: string; pin_code: string; phone: string; schedule?: ScheduleDraft }) => Promise<void>;
   onCancel: () => void;
 }
 
@@ -9,16 +12,33 @@ export function WorkerForm({ onSubmit, onCancel }: WorkerFormProps) {
   const [fullName, setFullName] = useState('');
   const [pinCode, setPinCode] = useState('');
   const [phone, setPhone] = useState('');
+  const [schedule, setSchedule] = useState(() => emptySchedule());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    // Só muda dias ainda não marcados, para não apagar o que a pessoa já digitou.
+    fetchLunchMinutes().then((minutes) =>
+      setSchedule((current) => ({
+        ...current,
+        days: current.days.map((day) => (day.enabled ? day : { ...day, breakMinutes: String(minutes) })),
+      }))
+    ).catch(() => {});
+  }, []);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const withSchedule = hasWorkDays(schedule);
+    const problem = withSchedule ? validateSchedule(schedule) : null;
+    if (problem) {
+      setError(problem);
+      return;
+    }
     setLoading(true);
     setError(null);
 
     try {
-      await onSubmit({ full_name: fullName, pin_code: pinCode, phone });
+      await onSubmit({ full_name: fullName, pin_code: pinCode, phone, ...(withSchedule && { schedule }) });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Erro ao criar funcionario';
       setError(message);
@@ -28,7 +48,7 @@ export function WorkerForm({ onSubmit, onCancel }: WorkerFormProps) {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5 bg-slate-900/50 border border-slate-800/80 p-6 rounded-2xl shadow-xl max-w-lg">
+    <form onSubmit={handleSubmit} className="space-y-5 bg-slate-900 [color-scheme:dark] border border-slate-800/80 p-6 rounded-2xl shadow-xl max-w-2xl">
       {error && (
         <div className="bg-rose-500/10 border border-rose-500/20 text-rose-400 px-4 py-3 rounded-xl text-sm font-semibold">
           {error}
@@ -78,11 +98,14 @@ export function WorkerForm({ onSubmit, onCancel }: WorkerFormProps) {
         />
       </div>
 
+      <ScheduleFields value={schedule} onChange={setSchedule} />
+      <p className="text-slate-500 text-xs">Se preferir, deixe os dias desmarcados e cadastre a jornada depois. Sem ela, não há saldo de horas nem aviso de falta.</p>
+
       <div className="flex gap-3 pt-2">
         <button
           type="submit"
           disabled={loading}
-          className="flex-1 bg-emerald-450 hover:bg-emerald-555 text-slate-950 py-2.5 px-4 rounded-xl font-black text-sm shadow-md shadow-emerald-400/5 transition-all cursor-pointer disabled:opacity-50"
+          className="flex-1 bg-emerald-400 hover:bg-emerald-500 text-slate-950 py-2.5 px-4 rounded-xl font-black text-sm shadow-md shadow-emerald-400/5 transition-all cursor-pointer disabled:opacity-50"
         >
           {loading ? 'Criando...' : 'Criar Colaborador'}
         </button>

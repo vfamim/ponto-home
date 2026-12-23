@@ -5,9 +5,15 @@ import { supabase } from '@/lib/supabase';
 interface WorkerTableProps {
   workers: Profile[];
   onToggleActive: (id: string, active: boolean) => Promise<void>;
+  onEditSchedule: (worker: Profile) => void;
+  onJustify: (worker: Profile) => void;
+  onChangePin: (worker: Profile) => void;
 }
 
-export function WorkerTable({ workers, onToggleActive }: WorkerTableProps) {
+const secondaryButton =
+  'text-xs font-bold px-3 py-1.5 rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800/40 transition-all cursor-pointer';
+
+export function WorkerTable({ workers, onToggleActive, onEditSchedule, onJustify, onChangePin }: WorkerTableProps) {
   const [photoUrl, setPhotoUrl] = useState<Record<string, string>>({});
 
   const getPhotoUrl = async (worker: Profile) => {
@@ -64,7 +70,14 @@ export function WorkerTable({ workers, onToggleActive }: WorkerTableProps) {
                     {worker.active ? 'Ativo' : 'Inativo'}
                   </span>
                 </td>
-                <td className="px-6 py-4 whitespace-nowrap">
+                <td className="px-6 py-4 whitespace-nowrap space-x-2">
+                  {worker.active && (
+                    <>
+                      <button onClick={() => onEditSchedule(worker)} className={secondaryButton}>Jornada</button>
+                      <button onClick={() => onJustify(worker)} className={secondaryButton}>Justificar falta</button>
+                    </>
+                  )}
+                  <button onClick={() => onChangePin(worker)} className={secondaryButton}>Trocar PIN</button>
                   <button
                     onClick={() => onToggleActive(worker.id, !worker.active)}
                     className={`text-xs font-bold px-3 py-1.5 rounded-lg border transition-all cursor-pointer ${
