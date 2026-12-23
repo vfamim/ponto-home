@@ -1,91 +1,93 @@
-import type { TimeLog } from '@ponto/shared';
-import { LOG_TYPE_LABELS } from '@ponto/shared';
+import { useState, type ReactNode } from 'react';
+import type { LogSource, TimeLog } from '@ponto/shared';
+import { PhotoModal } from '@/components/PhotoModal';
+import { Icon, Section, ui } from '@/components/ui';
+import { LOG_INFO, dayTitle, formatTime, groupByDay, shortDay } from '@/lib/logs';
+import { todayInBrasilia } from '@/lib/schedule';
 import { supabase } from '@/lib/supabase';
-import { useState } from 'react';
-import { PhotoModal } from './PhotoModal';
 
-interface TimeLogTableProps {
-  logs: TimeLog[];
-  onExportCsv: () => void;
-}
+type Names = Record<string, string>;
+const nameOf = (names: Names, log: TimeLog) => names[log.worker_id] ?? 'Pessoa não encontrada';
 
-export function TimeLogTable({ logs, onExportCsv }: TimeLogTableProps) {
-  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+// A batida comum vem do app e não precisa de aviso.
+const SOURCE: Partial<Record<LogSource, string>> = { manual: 'Lançado à mão', offline_sync: 'Enviado sem internet' };
+const detailsOf = (log: TimeLog) => [SOURCE[log.log_source], log.notes].filter(Boolean).join(' · ');
 
-  const viewPhoto = async (photoPath: string) => {
-    const { data } = supabase.storage.from('time-photos').getPublicUrl(photoPath);
-    setPhotoUrl(data?.publicUrl ?? null);
-  };
-
+export function LogList({ logs, names, photo }: { logs: TimeLog[]; names: Names; photo?: (log: TimeLog) => ReactNode }) {
   return (
-    <div>
-      <div className="flex justify-between items-center mb-6 px-6 pt-5">
-        <h2 className="text-xl font-bold text-white">Lista de Registros</h2>
-        <button
-          onClick={onExportCsv}
-          className="bg-emerald-400 hover:bg-emerald-555 text-slate-950 px-4 py-2.5 rounded-xl font-extrabold text-xs shadow-md shadow-emerald-400/5 transition-all cursor-pointer"
-        >
-          Exportar CSV
-        </button>
-      </div>
-
-      <div className="overflow-x-auto bg-slate-900/20 border-t border-slate-800">
-        <table className="min-w-full divide-y divide-slate-800">
-          <thead className="bg-slate-900/60">
-            <tr>
-              <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">Colaborador ID</th>
-              <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">Tipo</th>
-              <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">Data/Hora</th>
-              <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">Fonte</th>
-              <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">Observação / Justificativa</th>
-              <th className="px-6 py-4 text-left text-xs font-bold text-slate-450 uppercase tracking-wider border-b border-slate-800">Foto / Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-800/80 bg-slate-900/10">
-            {logs.map((log) => (
-              <tr key={log.id} className="hover:bg-slate-800/10 transition-colors">
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-350 font-mono">{log.worker_id.slice(0, 8)}...</td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm">
-                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-slate-800 border border-slate-700/80 text-slate-300">
-                    {LOG_TYPE_LABELS[log.log_type]}
-                  </span>
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-400">
-                  {new Date(log.logged_at).toLocaleString('pt-BR')}
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-400 uppercase tracking-wider font-bold text-xs">{log.log_source}</td>
-                <td className="px-6 py-4 text-sm text-slate-300 max-w-xs truncate">
-                  {log.notes ? (
-                    <span className="bg-slate-800/80 border border-slate-700/60 rounded-lg px-2.5 py-1 text-xs text-amber-300/90 font-medium inline-block">
-                      💬 {log.notes}
-                    </span>
-                  ) : (
-                    <span className="text-slate-600 text-xs italic">-</span>
-                  )}
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm">
-                  {log.photo_path ? (
-                    <button
-                      onClick={() => viewPhoto(log.photo_path!)}
-                      className="text-emerald-400 hover:text-emerald-300 underline font-bold cursor-pointer transition-colors"
-                    >
-                      Ver foto
-                    </button>
-                  ) : (
-                    <span className="text-slate-500 text-xs italic">Sem foto (GPS)</span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {logs.length === 0 && (
-          <div className="text-center py-16 text-slate-500 font-medium">Nenhum registro de ponto encontrado</div>
-        )}
-      </div>
-
-      {photoUrl && <PhotoModal url={photoUrl} onClose={() => setPhotoUrl(null)} />}
-    </div>
+    <ul className={`${ui.card} divide-y divide-line`}>
+      {logs.map((log) => {
+        const { label, icon, color } = LOG_INFO[log.log_type];
+        const details = detailsOf(log);
+        return (
+          <li key={log.id} className="flex min-h-16 items-center gap-3 px-4 py-2.5">
+            <Icon name={icon} className={`size-6.5 ${color}`} strokeWidth={2.3} />
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">{nameOf(names, log)}</p>
+              <p className="text-[0.9375rem] wrap-anywhere text-sub">{label}{details && ` · ${details}`}</p>
+              {photo?.(log)}
+            </div>
+            <time dateTime={log.logged_at} className="text-lg font-semibold tabular-nums">{formatTime(log.logged_at)}</time>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
+export function TimeLogTable({ logs, names }: { logs: TimeLog[]; names: Names }) {
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+
+  const photo = (log: TimeLog) =>
+    log.photo_path && (
+      <button type="button" className={ui.link}
+        onClick={() => setPhotoUrl(supabase.storage.from('time-photos').getPublicUrl(log.photo_path!).data.publicUrl)}>
+        Ver foto
+      </button>
+    );
+
+  if (logs.length === 0) return <p className={`${ui.card} p-6 text-center text-sub`}>Nenhum registro encontrado.</p>;
+
+  return (
+    <>
+      <div className="space-y-6 lg:hidden">
+        {groupByDay(logs).map((group) => (
+          <Section key={group.day} title={dayTitle(group.day)}>
+            <LogList logs={group.logs} names={names} photo={photo} />
+          </Section>
+        ))}
+      </div>
+
+      <table className={`${ui.card} hidden w-full text-left lg:table`}>
+        <thead className="text-[0.9375rem] text-sub">
+          <tr>
+            {['Nome', 'Batida', 'Dia', 'Hora', 'Recado'].map((title) => (
+              <th key={title} scope="col" className="h-12 px-4 font-semibold">{title}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {logs.map((log) => {
+            const { label, icon, color } = LOG_INFO[log.log_type];
+            return (
+              <tr key={log.id} className="h-14 border-t border-line">
+                <th scope="row" className="px-4 py-2 font-semibold">{nameOf(names, log)}</th>
+                <td className="px-4 py-2">
+                  <span className="flex items-center gap-2"><Icon name={icon} className={`size-5.5 ${color}`} strokeWidth={2.3} />{label}</span>
+                </td>
+                <td className="px-4 py-2 whitespace-nowrap">{shortDay(todayInBrasilia(new Date(log.logged_at)))}</td>
+                <td className="px-4 py-2 font-semibold tabular-nums">{formatTime(log.logged_at)}</td>
+                <td className="px-4 py-2 wrap-anywhere text-sub">
+                  <span className="block">{detailsOf(log)}</span>
+                  {photo(log)}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+
+      {photoUrl && <PhotoModal url={photoUrl} onClose={() => setPhotoUrl(null)} />}
+    </>
+  );
+}

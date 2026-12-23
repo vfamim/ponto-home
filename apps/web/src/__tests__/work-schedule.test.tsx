@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptySchedule, repeatFirstDay, todayInBrasilia, validateSchedule } from '@/lib/schedule';
 import DashboardPage from '@/pages/Dashboard';
@@ -48,9 +49,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const renderWorkers = () => render(<MemoryRouter><WorkersPage /></MemoryRouter>);
+
 async function openPanel(button: string) {
-  render(<WorkersPage />);
-  await userEvent.click(await screen.findByRole('button', { name: button }));
+  renderWorkers();
+  await userEvent.click(await screen.findByRole('button', { name: new RegExp(`^${button}`) }));
 }
 const setTime = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
@@ -83,8 +86,8 @@ describe('regras da jornada', () => {
 
 describe('cadastro', () => {
   const fillWorker = async () => {
-    render(<WorkersPage />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Novo Colaborador' }));
+    renderWorkers();
+    await userEvent.click(await screen.findByRole('button', { name: 'Novo funcionário' }));
     const [name, pin] = screen.getAllByRole('textbox');
     await userEvent.type(name, 'Eva');
     await userEvent.type(pin, '1234');
@@ -96,8 +99,8 @@ describe('cadastro', () => {
     await userEvent.click(screen.getByLabelText('Terça'));
     setTime('Segunda: saída', '15:00');
     await userEvent.click(screen.getByRole('button', { name: /Repetir/ }));
-    await userEvent.click(screen.getByRole('button', { name: 'Criar Colaborador' }));
-    expect(await screen.findByRole('button', { name: 'Novo Colaborador' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Criar funcionário' }));
+    expect(await screen.findByRole('button', { name: 'Novo funcionário' })).toBeInTheDocument();
     expect(db.rpc).toHaveBeenLastCalledWith('save_work_schedule', {
       p_worker_id: 'nova',
       p_starts_on: todayInBrasilia(),
@@ -110,7 +113,7 @@ describe('cadastro', () => {
     await fillWorker();
     await userEvent.click(screen.getByLabelText('Sexta'));
     setTime('Sexta: saída', '07:00');
-    await userEvent.click(screen.getByRole('button', { name: 'Criar Colaborador' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Criar funcionário' }));
     expect(await screen.findByText(/Sexta: a saída deve ser depois da entrada/)).toBeInTheDocument();
     expect(db.rpc).not.toHaveBeenCalled();
   });
@@ -120,7 +123,7 @@ describe('cadastro', () => {
       fn === 'save_work_schedule' ? { data: null, error: { message: 'sem rede' } } : { data: 'nova', error: null });
     await fillWorker();
     await userEvent.click(screen.getByLabelText('Segunda'));
-    await userEvent.click(screen.getByRole('button', { name: 'Criar Colaborador' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Criar funcionário' }));
     expect(await screen.findByText(/Eva foi cadastrada, mas a jornada não foi salva \(sem rede\)/)).toBeInTheDocument();
   });
 });
@@ -165,9 +168,9 @@ describe('edição da jornada', () => {
 
   it('SPEC-003 CA-14: ao reativar, pede a nova jornada', async () => {
     db.tables.profiles = [{ ...ana, active: false }];
-    render(<WorkersPage />);
-    const button = await screen.findByRole('button', { name: 'Ativar' });
-    expect(screen.queryByRole('button', { name: 'Jornada' })).not.toBeInTheDocument();
+    renderWorkers();
+    const button = await screen.findByRole('button', { name: 'Ativar Ana' });
+    expect(screen.queryByRole('button', { name: /^Jornada/ })).not.toBeInTheDocument();
     await userEvent.click(button);
     expect(await screen.findByText(/Informe a nova jornada/)).toBeInTheDocument();
     expect(await screen.findByText('Jornada de Ana')).toBeInTheDocument();
@@ -208,7 +211,7 @@ describe('painel de hoje', () => {
       attendance_days: [{ worker_id: 'ana' }],
     };
     render(<DashboardPage />);
-    const status = async (name: string) => (await screen.findByText(name)).parentElement!.parentElement!;
+    const status = async (name: string) => (await screen.findByText(name)).closest('article')!;
     expect(within(await status('Ana')).getByText('Folga')).toBeInTheDocument();
     expect(within(await status('Eva')).getByText('Ausente')).toBeInTheDocument();
     expect(steps('time_logs', 'gte')).toEqual([['gte', 'logged_at', '2026-03-02T00:00:00-03:00']]);

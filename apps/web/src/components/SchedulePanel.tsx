@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Profile } from '@ponto/shared';
+import { StatusBanner } from '@/components/StatusBanner';
+import { ui } from '@/components/ui';
 import { ScheduleFields } from '@/components/ScheduleFields';
 import { WEEKDAYS, WEEK_ORDER, draftFrom, emptySchedule, formatDate, validateSchedule, type ScheduleDraft, type ScheduleVersion } from '@/lib/schedule';
 import { deleteSchedule, fetchLunchMinutes, fetchSchedules, saveSchedule } from '@/lib/scheduleApi';
@@ -62,27 +64,27 @@ export function SchedulePanel({ worker, onClose }: { worker: Profile; onClose: (
   };
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-5 bg-slate-900 [color-scheme:dark] border border-slate-800/80 p-6 rounded-2xl shadow-xl max-w-2xl">
+    <form onSubmit={handleSubmit} noValidate className={`${ui.card} max-w-2xl space-y-5 p-5`}>
       <div>
-        <h2 className="text-xl font-bold text-white">Jornada de {worker.full_name}</h2>
-        <p className="text-slate-400 text-sm mt-1">Os dias anteriores à data de início continuam com a jornada antiga.</p>
+        <h2 className={ui.heading}>Jornada de {worker.full_name}</h2>
+        <p className="mt-1 text-sub">Os dias anteriores à data de início continuam com a jornada antiga.</p>
       </div>
 
-      {error && <p role="alert" className="bg-rose-500/10 border border-rose-500/20 text-rose-400 px-4 py-3 rounded-xl text-sm font-semibold">{error}</p>}
-      {saved && <p role="status" className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 px-4 py-3 rounded-xl text-sm font-semibold">Jornada atualizada.</p>}
+      {error && <StatusBanner type="error" message={error} />}
+      {saved && <StatusBanner type="success" message="Jornada atualizada." />}
 
-      {draft ? <ScheduleFields value={draft} onChange={setDraft} /> : !error && <p className="text-slate-400 text-sm">Carregando...</p>}
+      {draft ? <ScheduleFields value={draft} onChange={setDraft} /> : !error && <p className="text-sub">Carregando...</p>}
 
       {versions.length > 0 && (
         <div>
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Jornadas cadastradas</h3>
-          <ul className="space-y-2 text-sm text-slate-300">
+          <h3 className={ui.label}>Jornadas cadastradas</h3>
+          <ul className="divide-y divide-line">
             {versions.map((version) => (
               <li key={version.id} className="flex items-center justify-between gap-3">
                 <span>Desde {formatDate(version.starts_on)}: {describe(version)}</span>
                 <button type="button" disabled={busy} onClick={() => handleDelete(version)}
                   aria-label={`Excluir jornada de ${formatDate(version.starts_on)}`}
-                  className="text-xs font-bold px-3 py-1.5 rounded-lg border text-rose-400 hover:bg-rose-500/10 border-rose-500/20 cursor-pointer">
+                  className={`${ui.link} shrink-0 px-2 text-danger hover:text-danger`}>
                   Excluir
                 </button>
               </li>
@@ -93,11 +95,11 @@ export function SchedulePanel({ worker, onClose }: { worker: Profile; onClose: (
 
       <div className="flex gap-3 pt-2">
         <button type="submit" disabled={busy || !draft}
-          className="flex-1 bg-emerald-400 hover:bg-emerald-500 text-slate-950 py-2.5 px-4 rounded-xl font-black text-sm cursor-pointer disabled:opacity-50">
+          className={`${ui.primary} flex-1`}>
           {busy ? 'Salvando...' : 'Salvar jornada'}
         </button>
         <button type="button" onClick={onClose}
-          className="px-4 py-2.5 border border-slate-800 hover:bg-slate-800/40 text-slate-400 hover:text-white rounded-xl text-sm font-semibold cursor-pointer">
+          className={ui.secondary}>
           Fechar
         </button>
       </div>

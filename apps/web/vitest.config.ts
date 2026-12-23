@@ -20,10 +20,10 @@ export default defineConfig({
       exclude: ['src/__tests__/**', 'src/main.tsx'],
       // Só sobem.
       thresholds: {
-        statements: 60,
-        branches: 54,
-        functions: 61,
-        lines: 61,
+        statements: 84,
+        branches: 79,
+        functions: 86,
+        lines: 86,
         // Fluxo crítico: acesso, batida de ponto e jornada.
         'src/{pages/WorkerClock,pages/WorkerPinLogin,components/ProtectedRoute,components/SchedulePanel,components/JustifyPanel,lib/csv,lib/schedule}.{ts,tsx}': {
           statements: 80,

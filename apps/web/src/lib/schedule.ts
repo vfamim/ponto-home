@@ -93,3 +93,20 @@ export function scheduleParams(workerId: string, draft: ScheduleDraft) {
     ),
   };
 }
+
+/** "Seg a sex, 08:00–17:00"; quando os horários variam, só os dias: "Seg, qua e sex". */
+export function describeWeek(version: ScheduleVersion | undefined): string {
+  const days = WEEK_ORDER.flatMap((weekday) => version?.work_schedule_days.filter((day) => day.weekday === weekday) ?? []);
+  if (days.length === 0) return 'Sem jornada cadastrada';
+  const names = days.map((day, i) => {
+    const name = WEEKDAYS[day.weekday].slice(0, 3);
+    return i === 0 ? name : name.toLowerCase();
+  });
+  const positions = days.map((day) => WEEK_ORDER.indexOf(day.weekday));
+  const inSequence = days.length > 2 && positions.every((position, i) => position === positions[0] + i);
+  const list = inSequence
+    ? `${names[0]} a ${names[names.length - 1]}`
+    : names.length > 1 ? `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}` : names[0];
+  const hours = new Set(days.map((day) => `${day.starts_at.slice(0, 5)}–${day.ends_at.slice(0, 5)}`));
+  return hours.size === 1 ? `${list}, ${[...hours][0]}` : list;
+}

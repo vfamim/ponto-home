@@ -1,29 +1,46 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Profile } from '@ponto/shared';
-import { useWorkers } from '@/hooks/useWorkers';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { JustifyPanel } from '@/components/JustifyPanel';
 import { PinPanel } from '@/components/PinPanel';
 import { SchedulePanel } from '@/components/SchedulePanel';
+import { StatusBanner } from '@/components/StatusBanner';
+import { WorkerDetail, type WorkerPanel } from '@/components/WorkerDetail';
 import { WorkerForm } from '@/components/WorkerForm';
-import { WorkerTable } from '@/components/WorkerTable';
+import { Avatar, Icon, Section, Spinner, ui } from '@/components/ui';
+import { useToday } from '@/hooks/useToday';
+import { useWorkers } from '@/hooks/useWorkers';
+import { describeWeek, type ScheduleVersion } from '@/lib/schedule';
+import { fetchCurrentSchedules } from '@/lib/scheduleApi';
 
-type Panel = { kind: 'new' } | { kind: 'schedule' | 'justify' | 'pin'; worker: Profile } | null;
+type Panel = 'new' | WorkerPanel | null;
 
 export default function WorkersPage() {
   const { workers, loading, createWorker, updateWorker, toggleWorkerActive } = useWorkers();
+  const { days } = useToday();
+  const { workerId } = useParams();
+  const navigate = useNavigate();
   const [panel, setPanel] = useState<Panel>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [starting, setStarting] = useState(true);
+  const [schedules, setSchedules] = useState<Record<string, ScheduleVersion> | null>(null);
+
+  // Ao fechar um painel, a jornada pode ter mudado.
+  useEffect(() => {
+    if (panel === null) fetchCurrentSchedules().then(setSchedules, () => setSchedules(null));
+  }, [panel, workers]);
+
+  // Trocar de pessoa (inclusive pelo botão voltar do aparelho) fecha o painel da anterior.
+  useEffect(() => setPanel(null), [workerId]);
 
   // Só na primeira carga: recarregar a lista não pode fechar um formulário aberto.
   if (starting && !loading) setStarting(false);
-  if (starting) {
-    return (
-      <div className="flex justify-center py-12">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-400" />
-      </div>
-    );
-  }
+  if (starting) return <Spinner />;
+
+  const chosen = workers.find((worker) => worker.id === workerId);
+  // No computador, lista e pessoa ficam lado a lado, e a primeira já vem aberta.
+  const shown = chosen ?? workers.find((worker) => worker.active) ?? workers[0];
+  const scheduleOf = (worker: Profile) => (schedules ? describeWeek(schedules[worker.id]) : 'Ver ou mudar');
 
   const open = (next: Panel) => {
     setNotice(null);
@@ -38,70 +55,98 @@ export default function WorkersPage() {
     }
   };
 
-  const handleToggle = async (id: string, active: boolean) => {
+  const handleToggle = async (worker: Profile) => {
+    const active = !worker.active;
     try {
-      await toggleWorkerActive(id, active);
+      await toggleWorkerActive(worker.id, active);
     } catch (err: unknown) {
       open(null);
       setNotice(err instanceof Error ? err.message : 'Não foi possível salvar. Tente de novo.');
       return;
     }
-    const worker = workers.find((w) => w.id === id);
-    open(active && worker ? { kind: 'schedule', worker: { ...worker, active } } : null);
+    open(active ? 'schedule' : null);
     if (active) setNotice('Reativada. Informe a nova jornada: a anterior foi encerrada na desativação.');
   };
 
+  if (panel === 'new') {
+    return (
+      <div className="space-y-5">
+        <button type="button" onClick={() => open(null)} className={`${ui.link} -ml-1.5`}><Icon name="left" />Funcionários</button>
+        <h1 className={ui.title}>Novo funcionário</h1>
+        <WorkerForm onSubmit={handleCreate} onCancel={() => open(null)} />
+      </div>
+    );
+  }
+
+  const list = (group: Profile[]) => (
+    <ul className={`${ui.card} divide-y divide-line overflow-hidden`}>
+      {group.map((worker) => (
+        <li key={worker.id}>
+          <Link to={`/admin/workers/${worker.id}`} onClick={() => setNotice(null)} className={`${ui.row} ${worker === shown ? 'lg:bg-tint' : ''}`}>
+            <Avatar worker={worker} />
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold">{worker.full_name}</span>
+              <span className="block text-[0.9375rem] text-sub">
+                {!worker.active ? 'Sem acesso ao ponto' : schedules ? describeWeek(schedules[worker.id]) : ''}
+              </span>
+            </span>
+            <Icon name="right" className="size-5 text-sub lg:hidden" />
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+  const active = workers.filter((worker) => worker.active);
+  const inactive = workers.filter((worker) => !worker.active);
+
   return (
-    <div className="space-y-8">
-      <div className="flex justify-between items-end">
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-white">Colaboradores</h1>
-          <p className="text-slate-400 text-sm mt-1">Gerencie os perfis, PINs, jornadas e faltas dos colaboradores.</p>
-        </div>
-        <button
-          onClick={() => open(panel?.kind === 'new' ? null : { kind: 'new' })}
-          className="bg-emerald-400 hover:bg-emerald-555 text-slate-950 px-5 py-2.5 rounded-xl transition-colors font-bold text-sm shadow-md shadow-emerald-400/10 cursor-pointer"
-        >
-          {panel?.kind === 'new' ? 'Cancelar' : 'Novo Colaborador'}
+    <div className="space-y-5">
+      <div className={`flex-wrap items-center justify-between gap-3 ${chosen ? 'hidden lg:flex' : 'flex'}`}>
+        <h1 className={ui.title}>Funcionários</h1>
+        <button type="button" onClick={() => open('new')} aria-label="Novo funcionário" className={`${ui.primary} max-sm:size-12 max-sm:rounded-full max-sm:px-0`}>
+          <Icon name="plus" />
+          <span className="max-sm:hidden">Novo funcionário</span>
         </button>
       </div>
 
-      {notice && (
-        <p role="status" className="bg-amber-500/10 border border-amber-500/20 text-amber-400 px-4 py-3 rounded-xl text-sm font-semibold">
-          {notice}
-        </p>
-      )}
+      {notice && <StatusBanner type="warning" message={notice} />}
 
-      {panel?.kind === 'new' && <WorkerForm onSubmit={handleCreate} onCancel={() => open(null)} />}
-      {panel?.kind === 'schedule' && (
-        <SchedulePanel key={panel.worker.id} worker={panel.worker} onClose={() => open(null)} />
-      )}
-      {panel?.kind === 'justify' && (
-        <JustifyPanel key={panel.worker.id} worker={panel.worker} onClose={() => open(null)} />
-      )}
+      {!shown ? (
+        <p className={`${ui.card} p-6 text-center text-sub`}>Nenhum funcionário cadastrado.</p>
+      ) : (
+        <div className="lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:items-start lg:gap-6">
+          <div className={`space-y-6 ${chosen ? 'hidden lg:block' : ''}`}>
+            {active.length > 0 && <Section title="Ativos">{list(active)}</Section>}
+            {inactive.length > 0 && <Section title="Desativados">{list(inactive)}</Section>}
+          </div>
 
-      {panel?.kind === 'pin' && (
-        <PinPanel
-          key={panel.worker.id}
-          worker={panel.worker}
-          onSave={async (pin) => {
-            await updateWorker(panel.worker.id, { pin_code: pin });
-            open(null);
-            setNotice(`PIN de ${panel.worker.full_name} trocado.`);
-          }}
-          onClose={() => open(null)}
-        />
+          <div className={`space-y-3 ${chosen ? '' : 'hidden lg:block'}`}>
+            <button type="button" onClick={() => (panel ? open(null) : navigate('/admin/workers'))}
+              className={`${ui.link} -ml-1.5 ${panel ? '' : 'lg:hidden'}`}>
+              <Icon name="left" />
+              {panel ? shown.full_name : 'Funcionários'}
+            </button>
+            {panel === null && (
+              <WorkerDetail key={shown.id} worker={shown} day={days.find((day) => day.profile.id === shown.id && shown.active)}
+                schedule={scheduleOf(shown)} onOpen={open} onToggleActive={() => handleToggle(shown)} />
+            )}
+            {panel === 'schedule' && <SchedulePanel key={shown.id} worker={shown} onClose={() => open(null)} />}
+            {panel === 'justify' && <JustifyPanel key={shown.id} worker={shown} onClose={() => open(null)} />}
+            {panel === 'pin' && (
+              <PinPanel
+                key={shown.id}
+                worker={shown}
+                onSave={async (pin) => {
+                  await updateWorker(shown.id, { pin_code: pin });
+                  open(null);
+                  setNotice(`PIN de ${shown.full_name} trocado.`);
+                }}
+                onClose={() => open(null)}
+              />
+            )}
+          </div>
+        </div>
       )}
-
-      <div className="bg-slate-900/40 border border-slate-800/80 rounded-2xl overflow-hidden shadow-sm">
-        <WorkerTable
-          workers={workers}
-          onToggleActive={handleToggle}
-          onEditSchedule={(worker) => open({ kind: 'schedule', worker })}
-          onJustify={(worker) => open({ kind: 'justify', worker })}
-          onChangePin={(worker) => open({ kind: 'pin', worker })}
-        />
-      </div>
     </div>
   );
 }
