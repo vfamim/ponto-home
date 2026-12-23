@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase';
-import { scheduleParams, type ScheduleDraft, type ScheduleVersion } from '@/lib/schedule';
+import { scheduleParams, todayInBrasilia, type ScheduleDraft, type ScheduleVersion } from '@/lib/schedule';
 
 export async function saveSchedule(workerId: string, draft: ScheduleDraft): Promise<void> {
   const { error } = await supabase.rpc('save_work_schedule', scheduleParams(workerId, draft));
@@ -15,6 +15,19 @@ export async function fetchSchedules(workerId: string): Promise<ScheduleVersion[
     .order('starts_on', { ascending: false });
   if (error) throw new Error(error.message);
   return (data as ScheduleVersion[]).filter((version) => version.work_schedule_days.length > 0);
+}
+
+/** A jornada que vale hoje para cada pessoa. Uma versão sem dias quer dizer que a jornada terminou. */
+export async function fetchCurrentSchedules(): Promise<Record<string, ScheduleVersion>> {
+  const { data, error } = await supabase
+    .from('work_schedules')
+    .select('id, worker_id, starts_on, late_tolerance_minutes, work_schedule_days(weekday, starts_at, ends_at, break_minutes)')
+    .lte('starts_on', todayInBrasilia())
+    .order('starts_on', { ascending: false });
+  if (error) throw new Error(error.message);
+  const current: Record<string, ScheduleVersion> = {};
+  for (const version of data as (ScheduleVersion & { worker_id: string })[]) current[version.worker_id] ??= version;
+  return current;
 }
 
 export async function deleteSchedule(id: string): Promise<void> {

@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, NavLink } from 'react-router-dom';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
+import { Icon, type IconName } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import WelcomePage from '@/pages/Welcome';
 import LoginPage from '@/pages/Login';
@@ -12,48 +13,45 @@ import WorkerPinLogin from '@/pages/WorkerPinLogin';
 import WorkerHome from '@/pages/WorkerHome';
 import WorkerClock from '@/pages/WorkerClock';
 
-function AppLayout() {
+const SECTIONS: { to: string; icon: IconName; label: string }[] = [
+  { to: '/admin', icon: 'home', label: 'Hoje' },
+  { to: '/admin/workers', icon: 'people', label: 'Funcionários' },
+  { to: '/admin/time-logs', icon: 'list', label: 'Registros' },
+  { to: '/admin/settings', icon: 'sliders', label: 'Ajustes' },
+];
+
+/** Barra de abas embaixo no celular; menu lateral a partir de 1024 px. */
+export function AppLayout() {
   const { signOut } = useAuth();
 
-  const navLink = (to: string, label: string) => (
-    <NavLink
-      to={to}
-      end={to === '/admin'}
-      className={({ isActive }) =>
-        `px-3 py-2 rounded-lg text-sm font-medium ${
-          isActive ? 'bg-green-700 text-white' : 'text-gray-600 hover:bg-gray-100'
-        }`
-      }
-    >
-      {label}
-    </NavLink>
-  );
-
   return (
-    <div className="min-h-screen bg-gray-50">
-      <nav className="bg-white shadow-sm border-b">
-        <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="text-xl font-bold text-green-700">Ponto Home</span>
-          </div>
-          <div className="flex items-center gap-2">
-            {navLink('/admin', 'Painel')}
-            {navLink('/admin/workers', 'Funcionarios')}
-            {navLink('/admin/time-logs', 'Registros')}
-            {navLink('/admin/settings', 'Configuracoes')}
-            <button
-              onClick={signOut}
-              className="ml-4 text-sm text-red-600 hover:text-red-800 font-medium"
-            >
-              Sair
-            </button>
-          </div>
-        </div>
+    <div className="min-h-dvh lg:flex">
+      <nav aria-label="Seções"
+        className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] z-10 mx-auto grid max-w-lg grid-cols-4 rounded-[2rem] bg-white p-1.5 shadow-[0_6px_24px_rgb(22_33_27/0.18)] lg:sticky lg:inset-auto lg:top-0 lg:mx-0 lg:flex lg:h-dvh lg:w-62 lg:shrink-0 lg:flex-col lg:gap-1.5 lg:overflow-y-auto lg:rounded-none lg:px-4 lg:py-7 lg:shadow-none">
+        <p className="hidden items-center gap-2.5 px-3.5 pb-5 text-xl font-bold text-brand lg:flex">
+          <Icon name="clock" className="size-7" />
+          Ponto Home
+        </p>
+        {SECTIONS.map(({ to, icon, label }) => (
+          <NavLink key={to} to={to} end={to === '/admin'}
+            className={({ isActive }) =>
+              `flex min-h-13 min-w-0 flex-col items-center justify-center gap-0.5 rounded-[1.75rem] text-xs font-semibold lg:min-h-12 lg:flex-row lg:justify-start lg:gap-3 lg:rounded-2xl lg:px-3.5 lg:text-[1.0625rem] ${
+                isActive ? 'bg-tint text-brand' : 'text-sub hover:bg-ink/4 lg:text-ink'
+              }`
+            }>
+            <Icon name={icon} />
+            <span className="max-w-full truncate">{label}</span>
+          </NavLink>
+        ))}
+        <button type="button" onClick={signOut}
+          className="mt-6 hidden min-h-12 items-center rounded-2xl px-3.5 font-semibold text-sub hover:bg-ink/4 lg:flex">
+          Sair
+        </button>
       </nav>
-      <main className="max-w-7xl mx-auto px-4 py-6">
+      <main className="safe-top tabbar-gap mx-auto w-full max-w-2xl min-w-0 px-4 lg:mx-0 lg:max-w-6xl lg:flex-1 lg:px-10 lg:pt-9 lg:pb-10">
         <Routes>
           <Route path="/" element={<DashboardPage />} />
-          <Route path="/workers" element={<WorkersPage />} />
+          <Route path="/workers/:workerId?" element={<WorkersPage />} />
           <Route path="/time-logs" element={<TimeLogsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Routes>
@@ -85,5 +83,3 @@ export default function App() {
     </BrowserRouter>
   );
 }
-
-

@@ -4,6 +4,9 @@ import { Html5Qrcode } from 'html5-qrcode';
 import { supabase } from '@/lib/supabase';
 import { LOG_TYPE_LABELS, QR_CODE_VALUE } from '@ponto/shared';
 import type { LogType } from '@ponto/shared';
+import { Icon, ui } from '@/components/ui';
+import { formatTime, longDate } from '@/lib/logs';
+import { todayInBrasilia } from '@/lib/schedule';
 
 interface WorkerSession {
   userId: string;
@@ -11,6 +14,20 @@ interface WorkerSession {
   bossId: string;
   pin: string;
 }
+
+const SAVED_TITLES: Record<LogType, string> = {
+  clock_in: 'Entrada registrada',
+  clock_out: 'Saída registrada',
+  lunch_start: 'Saída para o almoço registrada',
+  lunch_end: 'Volta do almoço registrada',
+};
+
+const CORNERS = [
+  'top-0 left-0 rounded-tl-[1.25rem] border-t-6 border-l-6',
+  'top-0 right-0 rounded-tr-[1.25rem] border-t-6 border-r-6',
+  'bottom-0 left-0 rounded-bl-[1.25rem] border-b-6 border-l-6',
+  'bottom-0 right-0 rounded-br-[1.25rem] border-b-6 border-r-6',
+];
 
 export default function WorkerClock() {
   const [searchParams] = useSearchParams();
@@ -21,7 +38,9 @@ export default function WorkerClock() {
   const [scannerReady, setScannerReady] = useState(false);
   const [step, setStep] = useState<'scanning' | 'gps' | 'saving' | 'success' | 'error'>('scanning');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [countdown, setCountdown] = useState(3);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const [savedAt, setSavedAt] = useState<Date | null>(null);
+  const [showNotes, setShowNotes] = useState(false);
   const [notes, setNotes] = useState('');
 
   const scannerRef = useRef<Html5Qrcode | null>(null);
@@ -103,24 +122,6 @@ export default function WorkerClock() {
     };
   }, [session, step]);
 
-  // Contagem regressiva ao bater ponto com sucesso
-  useEffect(() => {
-    if (step !== 'success') return;
-    
-    const interval = setInterval(() => {
-      setCountdown((prev) => {
-        if (prev <= 1) {
-          clearInterval(interval);
-          navigate('/worker/home', { replace: true });
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [step, navigate]);
-
   const handleQrCodeScanned = async (decodedText: string) => {
     // Feedback de vibração sutil ao ler o QR Code
     if ('vibrate' in navigator) {
@@ -128,7 +129,7 @@ export default function WorkerClock() {
     }
 
     if (decodedText !== QR_CODE_VALUE) {
-      setErrorMessage('QR Code inválido. Por favor, escaneie o código oficial impresso na cozinha.');
+      setErrorMessage('QR Code inválido. Use o código que está na parede da cozinha.');
       setStep('error');
       
       if (scannerRef.current && scannerRef.current.isScanning) {
@@ -201,6 +202,11 @@ export default function WorkerClock() {
       });
 
       if (rpcError) {
+        // Sem resposta do servidor, a batida pode ter sido gravada ou não.
+        if (/fetch|network|load failed/i.test(rpcError.message ?? '')) {
+          setUnconfirmed(true);
+          throw new Error('A internet falhou. Antes de tentar de novo, pergunte ao responsável se o ponto entrou.');
+        }
         // PIN recusado chega como lista vazia com HTTP 403, sem mensagem (migration 014).
         throw new Error(rpcError.message || 'PIN inválido. Saia e entre de novo com o seu PIN.');
       }
@@ -210,6 +216,7 @@ export default function WorkerClock() {
         navigator.vibrate([100, 50, 100]);
       }
 
+      setSavedAt(new Date());
       setStep('success');
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Erro ao salvar o ponto no servidor.';
@@ -223,181 +230,115 @@ export default function WorkerClock() {
       navigator.vibrate(20);
     }
     setErrorMessage(null);
+    setUnconfirmed(false);
     setStep('scanning');
     setScannerReady(false);
   };
 
   if (!session || !typeParam) return null;
 
+  const goHome = () => navigate('/worker/home', { replace: true });
+
+  if (step === 'success' && savedAt) {
+    return (
+      <main className="min-h-dvh bg-brand text-white">
+        <div className="safe-top safe-bottom mx-auto flex min-h-dvh max-w-md flex-col px-5">
+          <div role="status" className="my-auto space-y-5">
+            <span className="flex size-28 items-center justify-center rounded-full bg-white text-brand">
+              <Icon name="check" className="size-17" strokeWidth={3} />
+            </span>
+            <h1 className={ui.title}>{SAVED_TITLES[typeParam]}</h1>
+            <p className="text-7xl font-bold tracking-tight tabular-nums">{formatTime(savedAt)}</p>
+            <p className="text-xl">{longDate(todayInBrasilia(savedAt))}.</p>
+          </div>
+          <button type="button" onClick={goHome} className="min-h-14 rounded-2xl bg-white text-lg font-semibold text-brand hover:bg-tint active:opacity-80">
+            Pronto
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  if (step === 'error') {
+    return (
+      <main className="safe-top safe-bottom mx-auto flex min-h-dvh max-w-md flex-col gap-3 px-5">
+        <div role="alert" className="my-auto space-y-5">
+          <Icon name="alert" className="size-20 text-danger" />
+          <h1 className={ui.title}>{unconfirmed ? 'Não deu para confirmar' : 'O ponto não foi registrado'}</h1>
+          <p className="text-xl">{errorMessage}</p>
+        </div>
+        <button type="button" onClick={handleRetry} className={`${ui.primary} min-h-14 text-lg`}>Tentar de novo</button>
+        <button type="button" onClick={goHome} className={`${ui.secondary} min-h-14 text-lg`}>Voltar</button>
+      </main>
+    );
+  }
+
+  if (step === 'gps' || step === 'saving') {
+    return (
+      <main className="safe-top safe-bottom mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-5 px-5">
+        <Icon name="pin" className="size-20 animate-pulse text-brand motion-reduce:animate-none" />
+        <div role="status" className="space-y-2">
+          <h1 className={ui.title}>{step === 'gps' ? 'Vendo onde você está' : 'Salvando seu ponto'}</h1>
+          <p className="text-xl text-sub">Espere um pouco. Não feche esta tela.</p>
+        </div>
+      </main>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col justify-between py-10 px-6 select-none font-sans text-white">
-      {/* Topo / Voltar */}
-      <div className="flex items-center justify-between w-full max-w-md mx-auto">
-        <button
-          type="button"
-          onClick={() => {
-            if ('vibrate' in navigator) navigator.vibrate(15);
-            navigate('/worker/home');
-          }}
-          disabled={step === 'saving' || step === 'success'}
-          className="text-slate-400 hover:text-white flex items-center gap-1.5 font-semibold text-sm transition-colors bg-slate-900 border border-slate-800 rounded-xl px-4 py-2 cursor-pointer disabled:opacity-30"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-          </svg>
-          Voltar
-        </button>
-        <span className="text-xs bg-slate-900 border border-slate-850 font-bold px-3 py-1.5 rounded-full text-emerald-400 tracking-wide uppercase">
-          {LOG_TYPE_LABELS[typeParam]}
-        </span>
+    <main className="fixed inset-0 overflow-hidden bg-[#10271a] text-white">
+      <div className="absolute inset-0">
+        <div id={cameraContainerId} className="h-full w-full overflow-hidden" />
       </div>
 
-      {/* Área Central / Fluxo de Registro */}
-      <div className="my-auto w-full max-w-sm mx-auto text-center flex flex-col items-center">
-        
-        {/* Passo 1: Escaneamento */}
-        {step === 'scanning' && (
-          <div className="w-full flex flex-col items-center gap-6">
-            <div className="text-center">
-              <h1 className="text-xl font-bold tracking-tight">Escaneie o QR Code</h1>
-              <p className="text-slate-400 text-sm mt-1 px-4">
-                Aponte a câmera traseira para o código oficial localizado na cozinha.
-              </p>
+      <div className="pointer-events-none absolute inset-0 flex flex-col">
+        <header className="safe-top pointer-events-auto bg-[#10271a] pb-5">
+          <div className="mx-auto max-w-md space-y-2.5 px-5">
+            <div className="flex items-center justify-between gap-3">
+              <button type="button" onClick={goHome} className={`${ui.link} -ml-1.5 text-white hover:text-white`}>
+                <Icon name="left" />
+                Voltar
+              </button>
+              <span className="rounded-full bg-white px-3.5 py-1.5 font-bold text-brand">{LOG_TYPE_LABELS[typeParam]}</span>
             </div>
-
-            <div className="relative w-full max-w-xs aspect-square bg-slate-900/40 border border-slate-800 rounded-3xl overflow-hidden flex items-center justify-center shadow-2xl">
-              {/* Box da Câmera do html5-qrcode */}
-              <div id={cameraContainerId} className="absolute inset-0 w-full h-full overflow-hidden" />
-              
-              {/* Spinner de carregamento enquanto a câmera liga */}
-              {!scannerReady && (
-                <div className="absolute inset-0 bg-slate-950 flex flex-col items-center justify-center gap-3">
-                  <div className="w-10 h-10 border-4 border-slate-800 border-t-emerald-500 rounded-full animate-spin" />
-                  <span className="text-slate-500 text-xs">Ligando câmera traseira...</span>
-                </div>
-              )}
-
-              {/* Mira visual para facilitar o escaneamento */}
-              {scannerReady && (
-                <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-                  <div className="w-48 h-48 border-2 border-dashed border-emerald-400/80 rounded-2xl animate-pulse flex items-center justify-center">
-                    {/* Cantos decorativos */}
-                    <div className="absolute w-4 h-4 border-t-4 border-l-4 border-emerald-400 -top-1 -left-1 rounded-tl-lg" />
-                    <div className="absolute w-4 h-4 border-t-4 border-r-4 border-emerald-400 -top-1 -right-1 rounded-tr-lg" />
-                    <div className="absolute w-4 h-4 border-b-4 border-l-4 border-emerald-400 -bottom-1 -left-1 rounded-bl-lg" />
-                    <div className="absolute w-4 h-4 border-b-4 border-r-4 border-emerald-400 -bottom-1 -right-1 rounded-br-lg" />
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Campo Opcional de Observação / Justificativa */}
-            <div className="w-full max-w-xs text-left">
-              <label htmlFor="clock-notes" className="block text-xs font-bold text-slate-400 mb-1.5 uppercase tracking-wider flex items-center justify-between">
-                <span>Observação / Justificativa</span>
-                <span className="text-[10px] text-slate-500 font-normal lowercase">(opcional)</span>
-              </label>
-              <input
-                id="clock-notes"
-                type="text"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ex: Trânsito, consulta médica, justificativa..."
-                maxLength={150}
-                className="w-full bg-slate-900/90 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500/50 transition-all shadow-inner"
-              />
-            </div>
+            <h1 className="text-[1.75rem] leading-tight font-bold">Aponte para o QR Code da cozinha</h1>
           </div>
-        )}
+        </header>
 
-        {/* Passo 2: GPS */}
-        {step === 'gps' && (
-          <div className="flex flex-col items-center gap-5">
-            <div className="w-16 h-16 bg-slate-900 border border-slate-800 rounded-2xl flex items-center justify-center shadow-lg shadow-sky-500/10 animate-bounce">
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-9 w-9 text-sky-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-              </svg>
+        <div className="flex min-h-0 flex-1 items-center justify-center p-5">
+          {scannerReady ? (
+            <div aria-hidden="true" className="relative aspect-square h-full max-h-70 max-w-full">
+              {CORNERS.map((corner) => <span key={corner} className={`absolute size-11 border-white ${corner}`} />)}
             </div>
-            <h1 className="text-xl font-bold tracking-tight mt-2">QR Code Validado!</h1>
-            <p className="text-slate-400 text-sm px-6">
-              Aguarde enquanto capturamos as coordenadas GPS exatas da sua localização...
-            </p>
-            <div className="w-8 h-8 border-3 border-slate-800 border-t-sky-400 rounded-full animate-spin mt-2" />
-          </div>
-        )}
+          ) : (
+            <p role="status" className="text-xl font-semibold">Abrindo a câmera...</p>
+          )}
+        </div>
 
-        {/* Passo 3: Salvando */}
-        {step === 'saving' && (
-          <div className="flex flex-col items-center gap-5">
-            <div className="w-16 h-16 bg-slate-900 border border-slate-800 rounded-2xl flex items-center justify-center shadow-lg shadow-emerald-500/10">
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-emerald-400 animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-              </svg>
-            </div>
-            <h1 className="text-xl font-bold tracking-tight mt-2">Enviando Dados</h1>
-            <p className="text-slate-400 text-sm px-6">
-              Sincronizando seu ponto eletrônico de forma segura com o servidor...
-            </p>
-            <div className="w-8 h-8 border-3 border-slate-800 border-t-emerald-400 rounded-full animate-spin mt-2" />
-          </div>
-        )}
-
-        {/* Passo 4: Sucesso */}
-        {step === 'success' && (
-          <div className="flex flex-col items-center gap-5 animate-fade-in">
-            <div className="w-20 h-20 bg-emerald-500/10 border border-emerald-500/30 rounded-full flex items-center justify-center shadow-xl shadow-emerald-500/25 relative">
-              <div className="absolute inset-0 rounded-full bg-emerald-500/20 animate-ping opacity-60" />
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-10 w-10 text-emerald-400 relative z-10" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-              </svg>
-            </div>
-            <h1 className="text-2xl font-black tracking-tight text-emerald-400 mt-3">Ponto Registrado!</h1>
-            <p className="text-slate-300 text-sm px-8 font-medium">
-              Sua batida foi gravada perfeitamente. Bom trabalho!
-            </p>
-            <div className="mt-8 text-slate-500 text-xs flex flex-col items-center gap-2">
-              <span className="font-semibold text-slate-400">Retornando em {countdown}s...</span>
-              <div className="w-32 bg-slate-900 h-1.5 rounded-full overflow-hidden border border-slate-850">
-                <div
-                  className="bg-emerald-400 h-full transition-all duration-1000 ease-linear rounded-full"
-                  style={{ width: `${(countdown / 3) * 100}%` }}
-                />
+        <div className="safe-bottom pointer-events-auto mx-auto w-full max-w-md px-3">
+          <div className="space-y-3.5 rounded-[1.75rem] bg-white p-5 text-ink">
+            {showNotes ? (
+              <div>
+                <label htmlFor="clock-notes" className={ui.label}>Recado para o responsável</label>
+                <input id="clock-notes" type="text" autoFocus value={notes} maxLength={150} placeholder="Ex.: trânsito, consulta médica"
+                  onChange={(e) => setNotes(e.target.value)} className={ui.field} />
+                <p className="mt-2 text-sub">Depois de escrever, aponte para o QR Code.</p>
               </div>
-            </div>
+            ) : (
+              <>
+                <p className="flex items-center gap-3 text-sub">
+                  <Icon name="pin" className="size-6 text-brand" />
+                  O ponto é salvo sozinho quando a câmera ler o código.
+                </p>
+                <button type="button" onClick={() => setShowNotes(true)} className={`${ui.secondary} w-full`}>
+                  <Icon name="note" className="size-5.5" />
+                  Escrever um recado
+                </button>
+              </>
+            )}
           </div>
-        )}
-
-        {/* Passo 5: Erro */}
-        {step === 'error' && (
-          <div className="flex flex-col items-center gap-6">
-            <div className="w-16 h-16 bg-red-500/10 border border-red-500/30 rounded-2xl flex items-center justify-center shadow-lg shadow-red-500/15">
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-9 w-9 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-              </svg>
-            </div>
-            <div className="text-center">
-              <h1 className="text-xl font-bold tracking-tight text-red-400">Ops! Algo deu errado</h1>
-              <p className="text-slate-400 text-sm mt-2 px-6 leading-relaxed">
-                {errorMessage}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleRetry}
-              className="px-6 py-3 bg-slate-900 border border-slate-800 text-slate-200 hover:text-white font-bold rounded-xl active:scale-95 transition-all cursor-pointer shadow-md"
-            >
-              Tentar Novamente
-            </button>
-          </div>
-        )}
-
+        </div>
       </div>
-
-      {/* Rodapé Simples */}
-      <div className="mt-8 text-center text-xs text-slate-600">
-        Ponto Home • Validação por Localização Segura
-      </div>
-    </div>
+    </main>
   );
 }

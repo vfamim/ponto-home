@@ -1,13 +1,12 @@
 import { WEEKDAYS, WEEK_ORDER, hasWorkDays, repeatFirstDay, type DayDraft, type ScheduleDraft } from '@/lib/schedule';
+import { ui } from '@/components/ui';
 
 interface ScheduleFieldsProps {
   value: ScheduleDraft;
   onChange: (value: ScheduleDraft) => void;
 }
 
-const input =
-  'bg-slate-950 border border-slate-800/80 rounded-lg px-2 py-1.5 text-white text-sm focus:ring-2 focus:ring-emerald-500/30 focus:outline-none';
-const label = 'block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5';
+const input = 'min-h-11 rounded-xl border border-edge bg-white px-2.5 text-ink';
 
 export function ScheduleFields({ value, onChange }: ScheduleFieldsProps) {
   const setDay = (weekday: number, changes: Partial<DayDraft>) =>
@@ -15,29 +14,35 @@ export function ScheduleFields({ value, onChange }: ScheduleFieldsProps) {
 
   return (
     <fieldset className="space-y-4">
-      <legend className={label}>Dias e horários combinados</legend>
+      <legend className={ui.label}>Dias e horários combinados</legend>
 
-      <div className="space-y-2">
+      <div>
         {WEEK_ORDER.map((weekday) => {
           const day = value.days[weekday];
           const name = WEEKDAYS[weekday];
           return (
-            <div key={weekday} className="flex flex-wrap items-center gap-2 min-h-9 text-sm text-slate-300">
-              <label className="flex items-center gap-2 w-28 font-semibold cursor-pointer">
-                <input type="checkbox" checked={day.enabled} onChange={(e) => setDay(weekday, { enabled: e.target.checked })} />
+            <div key={weekday} className="border-b border-line py-1.5 last:border-0">
+              <label className="flex min-h-11 cursor-pointer items-center gap-3 font-semibold">
+                <input type="checkbox" className="size-6 accent-brand" checked={day.enabled}
+                  onChange={(e) => setDay(weekday, { enabled: e.target.checked })} />
                 {name}
               </label>
               {day.enabled && (
-                <>
-                  <input type="time" aria-label={`${name}: entrada`} className={input}
-                    value={day.startsAt} onChange={(e) => setDay(weekday, { startsAt: e.target.value })} />
-                  <span>às</span>
-                  <input type="time" aria-label={`${name}: saída`} className={input}
-                    value={day.endsAt} onChange={(e) => setDay(weekday, { endsAt: e.target.value })} />
-                  <input type="number" min={0} aria-label={`${name}: minutos de almoço`} className={`${input} w-20`}
-                    value={day.breakMinutes} onChange={(e) => setDay(weekday, { breakMinutes: e.target.value })} />
-                  <span>min de almoço</span>
-                </>
+                <div className="flex flex-wrap gap-x-6 gap-y-2 pb-2">
+                  <span className="flex items-center gap-2">
+                    <input type="time" aria-label={`${name}: entrada`} className={input}
+                      value={day.startsAt} onChange={(e) => setDay(weekday, { startsAt: e.target.value })} />
+                    às
+                    <input type="time" aria-label={`${name}: saída`} className={input}
+                      value={day.endsAt} onChange={(e) => setDay(weekday, { endsAt: e.target.value })} />
+                  </span>
+                  <span className="flex items-center gap-2">
+                    Almoço
+                    <input type="number" min={0} aria-label={`${name}: minutos de almoço`} className={`${input} w-20`}
+                      value={day.breakMinutes} onChange={(e) => setDay(weekday, { breakMinutes: e.target.value })} />
+                    min
+                  </span>
+                </div>
               )}
             </div>
           );
@@ -46,19 +51,19 @@ export function ScheduleFields({ value, onChange }: ScheduleFieldsProps) {
 
       {hasWorkDays(value) && (
         <button type="button" onClick={() => onChange(repeatFirstDay(value))}
-          className="text-xs font-bold px-3 py-1.5 rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800/40 cursor-pointer">
+          className={ui.secondary}>
           Repetir o primeiro horário em todos os dias marcados
         </button>
       )}
 
       <div className="flex flex-wrap gap-4">
-        <label className="text-sm">
-          <span className={label}>Vale a partir de</span>
+        <label className="block">
+          <span className={ui.label}>Vale a partir de</span>
           <input type="date" className={input} value={value.startsOn}
             onChange={(e) => onChange({ ...value, startsOn: e.target.value })} />
         </label>
-        <label className="text-sm">
-          <span className={label}>Avisar atraso depois de (minutos)</span>
+        <label className="block">
+          <span className={ui.label}>Avisar atraso depois de (minutos)</span>
           <input type="number" min={0} max={240} className={`${input} w-24`} value={value.toleranceMinutes}
             onChange={(e) => onChange({ ...value, toleranceMinutes: e.target.value })} />
         </label>

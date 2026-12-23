@@ -22,10 +22,10 @@ describe('constants', () => {
       expect(LOG_TYPE_LABELS[t]).toBeDefined();
       expect(typeof LOG_TYPE_LABELS[t]).toBe('string');
     }
-    expect(LOG_TYPE_LABELS.clock_in).toBe('ENTRADA');
-    expect(LOG_TYPE_LABELS.clock_out).toBe('SAIDA');
-    expect(LOG_TYPE_LABELS.lunch_start).toBe('ALMOCO INICIO');
-    expect(LOG_TYPE_LABELS.lunch_end).toBe('ALMOCO FIM');
+    expect(LOG_TYPE_LABELS.clock_in).toBe('Entrada');
+    expect(LOG_TYPE_LABELS.clock_out).toBe('Saída');
+    expect(LOG_TYPE_LABELS.lunch_start).toBe('Saí para o almoço');
+    expect(LOG_TYPE_LABELS.lunch_end).toBe('Voltei do almoço');
   });
 
   it('LOG_TYPE_COLORS has colors for all log types', () => {

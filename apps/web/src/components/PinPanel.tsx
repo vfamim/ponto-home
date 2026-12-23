@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import type { Profile } from '@ponto/shared';
+import { StatusBanner } from '@/components/StatusBanner';
+import { ui } from '@/components/ui';
 
 interface PinPanelProps {
   worker: Profile;
@@ -26,25 +28,25 @@ export function PinPanel({ worker, onSave, onClose }: PinPanelProps) {
   };
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-5 bg-slate-900 [color-scheme:dark] border border-slate-800/80 p-6 rounded-2xl shadow-xl max-w-lg">
+    <form onSubmit={handleSubmit} noValidate className={`${ui.card} max-w-2xl space-y-5 p-5`}>
       <div>
-        <h2 className="text-xl font-bold text-white">Trocar PIN de {worker.full_name}</h2>
-        <p className="text-slate-400 text-sm mt-1">O PIN antigo para de funcionar na hora. Avise a pessoa. Evite 1234 e 0000.</p>
+        <h2 className={ui.heading}>Trocar PIN de {worker.full_name}</h2>
+        <p className="mt-1 text-sub">O PIN antigo para de funcionar na hora. Avise a pessoa. Evite 1234 e 0000.</p>
       </div>
-      {error && <p role="alert" className="bg-rose-500/10 border border-rose-500/20 text-rose-400 px-4 py-3 rounded-xl text-sm font-semibold">{error}</p>}
+      {error && <StatusBanner type="error" message={error} />}
       <label className="block">
-        <span className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Novo PIN (4 números)</span>
+        <span className={ui.label}>Novo PIN (4 números)</span>
         <input type="text" inputMode="numeric" maxLength={4} autoComplete="off" value={pin}
           onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
-          className="w-full bg-slate-950 border border-slate-800/80 rounded-xl px-4 py-2.5 text-white text-sm font-mono tracking-widest text-center focus:ring-2 focus:ring-emerald-500/30 focus:outline-none" />
+          className={`${ui.field} text-center text-xl tracking-[0.4em]`} />
       </label>
       <div className="flex gap-3 pt-2">
         <button type="submit" disabled={busy}
-          className="flex-1 bg-emerald-400 hover:bg-emerald-500 text-slate-950 py-2.5 px-4 rounded-xl font-black text-sm cursor-pointer disabled:opacity-50">
+          className={`${ui.primary} flex-1`}>
           {busy ? 'Salvando...' : 'Salvar PIN'}
         </button>
         <button type="button" onClick={onClose}
-          className="px-4 py-2.5 border border-slate-800 hover:bg-slate-800/40 text-slate-400 hover:text-white rounded-xl text-sm font-semibold cursor-pointer">
+          className={ui.secondary}>
           Fechar
         </button>
       </div>

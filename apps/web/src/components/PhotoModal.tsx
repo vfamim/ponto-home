@@ -16,8 +16,10 @@ export function PhotoModal({ url, onClose }: PhotoModalProps) {
           className="max-w-full max-h-[80vh] rounded-lg shadow-2xl"
         />
         <button
+          type="button"
+          aria-label="Fechar"
           onClick={onClose}
-          className="absolute top-2 right-2 bg-white/90 rounded-full w-8 h-8 flex items-center justify-center text-gray-800 hover:bg-white text-lg font-bold"
+          className="absolute top-2 right-2 bg-white/90 rounded-full size-11 flex items-center justify-center text-gray-800 hover:bg-white text-lg font-bold"
         >
           x
         </button>

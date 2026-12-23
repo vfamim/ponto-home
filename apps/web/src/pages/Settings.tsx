@@ -1,5 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useState, useEffect } from 'react';
+import { StatusBanner } from '@/components/StatusBanner';
+import { Icon, Spinner, ui } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -9,12 +11,12 @@ interface AppConfigRow {
 }
 
 export default function SettingsPage() {
-  const { user } = useAuth();
+  const { user, signOut } = useAuth();
   const [qrValue, setQrValue] = useState('');
   const [lunchMinutes, setLunchMinutes] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     fetchConfig();
@@ -36,101 +38,70 @@ export default function SettingsPage() {
     setMessage(null);
 
     try {
-      await supabase.from('app_config').update({ value: JSON.stringify(qrValue) }).eq('key', 'kitchen_qr_code');
-      await supabase.from('app_config').update({ value: JSON.stringify(Number(lunchMinutes)) }).eq('key', 'lunch_break_minutes');
-      setMessage('Configuracoes salvas');
+      const results = await Promise.all([
+        supabase.from('app_config').update({ value: JSON.stringify(qrValue) }).eq('key', 'kitchen_qr_code'),
+        supabase.from('app_config').update({ value: JSON.stringify(Number(lunchMinutes)) }).eq('key', 'lunch_break_minutes'),
+      ]);
+      const failed = results.some(({ error }) => error);
+      setMessage(failed ? { ok: false, text: 'Não foi possível salvar. Tente de novo.' } : { ok: true, text: 'Ajustes salvos.' });
     } catch {
-      setMessage('Erro ao salvar');
+      setMessage({ ok: false, text: 'Não foi possível salvar. Tente de novo.' });
     } finally {
       setSaving(false);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex justify-center py-12">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-green-700" />
-      </div>
-    );
-  }
+  if (loading) return <Spinner />;
+
+  const qrText = encodeURIComponent(String(qrValue).replace(/^"|"$/g, ''));
 
   return (
-    <div className="max-w-lg space-y-8">
-      <div>
-        <h1 className="text-3xl font-extrabold tracking-tight text-white">Configurações</h1>
-        <p className="text-slate-400 text-sm mt-1">Gerencie os parâmetros globais e o QR Code oficial do sistema.</p>
-      </div>
+    <div className="max-w-xl space-y-5">
+      <h1 className={ui.title}>Ajustes</h1>
 
-      {message && (
-        <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 px-4 py-3 rounded-xl text-sm font-semibold">
-          {message}
-        </div>
+      {message && <StatusBanner type={message.ok ? 'success' : 'error'} message={message.text} />}
+
+      {qrValue && (
+        <section className={`${ui.card} space-y-4 p-5`}>
+          <h2 className={ui.heading}>QR Code da cozinha</h2>
+          <div className="flex flex-wrap items-center gap-4">
+            <img src={`https://quickchart.io/qr?text=${qrText}&size=200`} alt="QR Code do ponto" className="size-30" />
+            <p className="min-w-40 flex-1 text-sub">Imprima e cole na parede. A equipe aponta o celular para ele.</p>
+          </div>
+          <a href={`https://quickchart.io/qr?text=${qrText}&size=500`} target="_blank" rel="noopener noreferrer" className={`${ui.primary} w-full`}>
+            Abrir para imprimir
+          </a>
+        </section>
       )}
 
-      <form onSubmit={handleSave} className="bg-slate-900/50 border border-slate-800/80 p-6 rounded-2xl shadow-xl space-y-5">
-        <div>
-          <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Valor do QR Code</label>
-          <input
-            type="text"
-            value={qrValue}
-            onChange={(e) => setQrValue(e.target.value)}
-            className="w-full bg-slate-950 border border-slate-800/80 rounded-xl px-4 py-2.5 text-white focus:ring-2 focus:ring-emerald-500/30 focus:border-transparent focus:outline-none transition-all text-sm font-medium"
-          />
-        </div>
-
-        <div>
-          <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Duração do almoço (minutos)</label>
-          <input
-            type="number"
-            value={lunchMinutes}
-            onChange={(e) => setLunchMinutes(e.target.value)}
-            className="w-full bg-slate-950 border border-slate-800/80 rounded-xl px-4 py-2.5 text-white focus:ring-2 focus:ring-emerald-500/30 focus:border-transparent focus:outline-none transition-all text-sm font-medium"
-          />
-        </div>
-
-        <button
-          type="submit"
-          disabled={saving}
-          className="w-full bg-emerald-400 hover:bg-emerald-500 text-slate-950 py-3 px-4 rounded-xl font-black text-sm shadow-md shadow-emerald-400/5 transition-colors cursor-pointer"
-        >
-          {saving ? 'Salvando...' : 'Salvar Alterações'}
-        </button>
-
-        {qrValue && (
-          <div className="border-t border-slate-850 pt-6 flex flex-col items-center gap-4">
-            <span className="block text-sm font-bold text-white text-center">
-              QR Code Oficial para Impressão
-            </span>
-            <div className="bg-white p-4 rounded-2xl border border-slate-800 shadow-xl shadow-slate-950/40 flex items-center justify-center">
-              <img
-                src={`https://quickchart.io/qr?text=${encodeURIComponent(String(qrValue).replace(/^"|"$/g, ''))}&size=200`}
-                alt="QR Code do Ponto"
-                className="w-44 h-44"
-              />
-            </div>
-            <p className="text-xs text-slate-500 text-center max-w-xs leading-relaxed">
-              Imprima este código e fixe-o na parede do local de trabalho para os colaboradores escanearem.
-            </p>
-            <a
-              href={`https://quickchart.io/qr?text=${encodeURIComponent(String(qrValue).replace(/^"|"$/g, ''))}&size=500`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-sm font-bold text-emerald-400 hover:text-emerald-300 hover:underline cursor-pointer mt-1 transition-colors"
-            >
-              Abrir imagem em alta resolução
-            </a>
-          </div>
-        )}
+      <form onSubmit={handleSave} className={`${ui.card} space-y-4 p-5`}>
+        <label className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <span className="flex-1 font-semibold">Tempo de almoço (minutos)</span>
+          <input type="number" min={0} value={lunchMinutes} onChange={(e) => setLunchMinutes(e.target.value)}
+            className={`${ui.field} max-w-24 text-center`} />
+        </label>
+        <details>
+          <summary className="min-h-11 cursor-pointer content-center font-semibold">Código do QR</summary>
+          <label className="mt-1 block">
+            <span className="mb-2 block text-sub">Se mudar, o QR Code impresso para de funcionar.</span>
+            <input type="text" aria-label="Código do QR" value={qrValue} onChange={(e) => setQrValue(e.target.value)} className={ui.field} />
+          </label>
+        </details>
+        <button type="submit" disabled={saving} className={`${ui.secondary} w-full`}>{saving ? 'Salvando...' : 'Salvar'}</button>
       </form>
 
       {user && (
-        <div className="bg-slate-900/30 border border-slate-850 p-5 rounded-2xl flex flex-col gap-1 shadow-sm">
-          <p className="text-xs text-slate-500 font-bold uppercase tracking-wider">Logado como</p>
-          <p className="text-sm font-semibold text-slate-300">{user.email}</p>
-          <Link to="/nova-senha" className="text-sm font-bold text-emerald-400 hover:underline mt-1">Trocar minha senha</Link>
+        <div className={`${ui.card} divide-y divide-line overflow-hidden`}>
+          <Link to="/nova-senha" className={ui.row}>
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold">Trocar minha senha</span>
+              <span className="block text-[0.9375rem] wrap-anywhere text-sub" aria-hidden="true">{user.email}</span>
+            </span>
+            <Icon name="right" className="size-5 text-sub" />
+          </Link>
+          <button type="button" onClick={signOut} className={`${ui.row} font-semibold text-danger`}>Sair da conta</button>
         </div>
       )}
     </div>
   );
 }
-

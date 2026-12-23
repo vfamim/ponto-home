@@ -3,23 +3,23 @@ import type { LogType } from './types';
 export const QR_CODE_VALUE = 'PONTO_KITCHEN_2026';
 
 export const LOG_TYPE_LABELS: Record<LogType, string> = {
-  clock_in: 'ENTRADA',
-  clock_out: 'SAIDA',
-  lunch_start: 'ALMOCO INICIO',
-  lunch_end: 'ALMOCO FIM',
+  clock_in: 'Entrada',
+  clock_out: 'Saída',
+  lunch_start: 'Saí para o almoço',
+  lunch_end: 'Voltei do almoço',
 } as const;
 
 export const LOG_TYPE_COLORS: Record<LogType, string> = {
-  clock_in: '#2E7D32',
-  clock_out: '#C62828',
-  lunch_start: '#FDD835',
-  lunch_end: '#1565C0',
+  clock_in: '#14743F',
+  clock_out: '#B3261E',
+  lunch_start: '#FFC93C',
+  lunch_end: '#1457A8',
 } as const;
 
 export const LOG_TYPE_TEXT_COLORS: Record<LogType, string> = {
   clock_in: '#FFFFFF',
   clock_out: '#FFFFFF',
-  lunch_start: '#000000',
+  lunch_start: '#16211B',
   lunch_end: '#FFFFFF',
 } as const;
 

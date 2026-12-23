@@ -1,1 +1,61 @@
 @import "tailwindcss";
+
+@theme {
+  --font-sans: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+  --color-ground: #f2f4f0;
+  --color-ink: #16211b;
+  --color-sub: #55615a;
+  --color-line: #dce1da;
+  --color-edge: #87928b;
+  --color-brand: #0f6b3f;
+  --color-brand-dark: #0a4f2e;
+  --color-tint: #dff1e5;
+  --color-danger: #b3261e;
+}
+
+@layer base {
+  html {
+    background: var(--color-ground);
+    color: var(--color-ink);
+  }
+  body {
+    font-size: 1.0625rem;
+    line-height: 1.35;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+}
+
+/* Área livre de entalhe, barra do sistema e bordas arredondadas. */
+@utility safe-top {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 1rem);
+}
+@utility safe-bottom {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1.25rem);
+}
+/* Espaço para a barra de abas flutuante não cobrir o fim da página. */
+@utility tabbar-gap {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 7rem);
+}
+
+/*
+ * O leitor calcula onde procurar o QR pelo tamanho do <video> na tela. Por isso o vídeo passa das
+ * laterais em vez de usar object-fit, que deformaria a imagem enviada ao decodificador.
+ */
+#qr-reader video {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: auto !important;
+  height: 100%;
+  max-width: none;
+  transform: translateX(-50%);
+}
+#qr-shaded-region {
+  display: none !important;
+}
