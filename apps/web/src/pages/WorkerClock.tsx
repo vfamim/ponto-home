@@ -25,6 +25,9 @@ export default function WorkerClock() {
   const [notes, setNotes] = useState('');
 
   const scannerRef = useRef<Html5Qrcode | null>(null);
+  // O leitor de QR guarda o callback de quando a câmera abriu; o ref dá a ele o texto atual.
+  const notesRef = useRef('');
+  notesRef.current = notes;
   const cameraContainerId = 'qr-reader';
 
   // Carrega e valida sessão
@@ -194,7 +197,7 @@ export default function WorkerClock() {
         input_location_longitude: data.lng,
         input_location_accuracy_meters: data.acc,
         input_location_captured_at: data.time,
-        input_notes: notes.trim() || null
+        input_notes: notesRef.current.trim() || null
       });
 
       if (rpcError) {
