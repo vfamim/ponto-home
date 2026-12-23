@@ -20,13 +20,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
       # Postgres descartável em Docker. Não acessa produção.
       - name: Database tests
-        run: node --test supabase/tests/*.test.mjs
+        run: pnpm test:db
 
   lint-typecheck-build:
     runs-on: ubuntu-latest
