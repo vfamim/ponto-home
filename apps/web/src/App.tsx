@@ -6,6 +6,7 @@ import LoginPage from '@/pages/Login';
 import DashboardPage from '@/pages/Dashboard';
 import WorkersPage from '@/pages/Workers';
 import TimeLogsPage from '@/pages/TimeLogs';
+import NewPasswordPage from '@/pages/NewPassword';
 import SettingsPage from '@/pages/Settings';
 import WorkerPinLogin from '@/pages/WorkerPinLogin';
 import WorkerHome from '@/pages/WorkerHome';
@@ -67,6 +68,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<WelcomePage />} />
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/nova-senha" element={<NewPasswordPage />} />
         <Route
           path="/admin/*"
           element={

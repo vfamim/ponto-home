@@ -7,6 +7,7 @@
     "verify": "pnpm gates && pnpm lint && pnpm typecheck && pnpm test:coverage && pnpm build:web",
     "gates": "node --test scripts/gates/*.test.mjs && node scripts/gates/run.mjs",
     "test:coverage": "pnpm -r run test:coverage",
+    "test:db": "node --test supabase/tests/*.test.mjs",
     "dev:web": "pnpm --filter ./apps/web dev",
     "build:web": "pnpm --filter ./apps/web build",
     "lint": "pnpm -r run lint",

@@ -121,6 +121,14 @@ describe('WorkerClock', () => {
     expect(await screen.findByText('Ponto Registrado!')).toBeInTheDocument();
   });
 
+  it('SPEC-002 CA-9: explains when the PIN is no longer valid', async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: null, error: [] });
+    renderClock();
+    await scan(QR_CODE_VALUE);
+    expect(await screen.findByText('PIN inválido. Saia e entre de novo com o seu PIN.')).toBeInTheDocument();
+    expect(screen.queryByText('Ponto Registrado!')).not.toBeInTheDocument();
+  });
+
   it('explains when the camera cannot be opened', async () => {
     mocks.startCamera.mockRejectedValue(new Error('NotAllowedError'));
     renderClock();

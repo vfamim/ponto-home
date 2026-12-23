@@ -37,7 +37,7 @@ Para colocar o seu próprio sistema de ponto eletrônico residencial no ar, siga
    * As tabelas necessárias (`profiles`, `time_logs`, `app_config`).
    * As políticas de segurança e RLS (Row Level Security).
    * As funções RPC seguras de validação de PIN (`verify_pin` e `register_time_log_by_pin`).
-   * A camada read-only de observabilidade para Jaime (`jaime_attendance_report` e views `jaime_*`).
+   * O relatório de presença (`attendance_days`).
 
 ### 2. Configurar Variáveis de Ambiente (.env)
 Na raiz do projeto, execute o script interativo de configuração:

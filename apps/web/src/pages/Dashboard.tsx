@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import type { Profile, TimeLog, WorkerStatus } from '@ponto/shared';
 import { LOG_TYPE_LABELS } from '@ponto/shared';
+import { todayInBrasilia } from '@/lib/schedule';
 
 export default function DashboardPage() {
   const [workerStatuses, setWorkerStatuses] = useState<WorkerStatus[]>([]);
@@ -21,12 +22,16 @@ export default function DashboardPage() {
       .eq('role', 'worker')
       .eq('active', true);
 
-    const today = new Date().toISOString().split('T')[0];
-    const { data: todayLogs } = await supabase
-      .from('time_logs')
-      .select('*')
-      .gte('logged_at', today)
-      .order('logged_at', { ascending: false });
+    const today = todayInBrasilia();
+    const [{ data: todayLogs }, { data: daysOff }] = await Promise.all([
+      supabase
+        .from('time_logs')
+        .select('*')
+        .gte('logged_at', `${today}T00:00:00-03:00`)
+        .order('logged_at', { ascending: false }),
+      supabase.from('attendance_days').select('worker_id').eq('work_date', today).eq('status', 'day_off'),
+    ]);
+    const offToday = new Set((daysOff ?? []).map((day) => day.worker_id));
 
     const logs = (todayLogs ?? []) as TimeLog[];
     const counts = { clockIn: 0, clockOut: 0, lunchStart: 0, lunchEnd: 0 };
@@ -38,7 +43,7 @@ export default function DashboardPage() {
     const statuses: WorkerStatus[] = (workers ?? []).map((w: Profile) => {
       const workerLogs = logs.filter((l) => l.worker_id === w.id);
       const lastLog = workerLogs[0] ?? null;
-      let status: WorkerStatus['status'] = 'absent';
+      let status: WorkerStatus['status'] = offToday.has(w.id) ? 'day_off' : 'absent';
       if (lastLog) {
         if (lastLog.log_type === 'clock_in') status = 'clocked_in';
         else if (lastLog.log_type === 'lunch_start') status = 'on_lunch';
@@ -57,6 +62,7 @@ export default function DashboardPage() {
     clocked_out: 'Saiu',
     on_lunch: 'No almoço',
     absent: 'Ausente',
+    day_off: 'Folga',
   };
 
   const statusColor: Record<WorkerStatus['status'], string> = {
@@ -64,6 +70,7 @@ export default function DashboardPage() {
     clocked_out: 'bg-slate-800 text-slate-400 border border-slate-700',
     on_lunch: 'bg-amber-500/10 text-amber-400 border border-amber-500/20',
     absent: 'bg-rose-500/10 text-rose-400 border border-rose-500/20',
+    day_off: 'bg-sky-500/10 text-sky-400 border border-sky-500/20',
   };
 
   if (loading) {
