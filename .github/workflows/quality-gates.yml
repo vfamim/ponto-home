@@ -1,0 +1,55 @@
+name: Quality gates
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    # "edited" re-runs the spec rule when only the PR description changes.
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Gate tests
+        run: node --test scripts/gates/*.test.mjs
+
+      - name: Context, specs and migrations
+        if: github.event_name == 'push'
+        run: node scripts/gates/run.mjs
+
+      - name: Context, specs, migrations and PR spec
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: node scripts/gates/run.mjs --base "$BASE_SHA" --pr
+
+      - name: Secrets in the git history
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          file="gitleaks_${VERSION}_linux_x64.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -sSfLO "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/${file}"
+          echo "${SHA256}  ${file}" | sha256sum -c
+          tar xzf "$file" gitleaks
+          ./gitleaks git --redact --no-banner -v \
+            --gitleaks-ignore-path "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE"

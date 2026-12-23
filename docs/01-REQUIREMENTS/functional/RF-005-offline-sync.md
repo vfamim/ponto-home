@@ -1,5 +1,7 @@
 # RF-005: Offline Sync
 
+> **Status:** não implementado no PWA. Fazia parte do app mobile, que saiu do repositório.
+
 ## Requirement
 Workers must be able to clock in/out when network is unavailable.
 

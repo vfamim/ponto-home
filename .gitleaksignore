@@ -1,0 +1,4 @@
+# Supabase anon key: public by design (it ships in the web bundle); access is limited by RLS.
+7cbc7fd57594436d91529db916dc99e13ceb8013:scripts/setup-production.sh:jwt:15
+# Old Context7 key, already removed from the README.
+7cbc7fd57594436d91529db916dc99e13ceb8013:README.md:generic-api-key:279

@@ -1,5 +1,7 @@
 # RF-003: Selfie Capture
 
+> **Status:** substituído. O registro usa QR Code + GPS, sem selfie (migrations 006 e 007).
+
 ## Requirement
 Workers must take a selfie as proof of presence during clock-in/out.
 

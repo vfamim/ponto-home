@@ -4,19 +4,17 @@
 Ponto Home
 
 ## Purpose
-Android time-tracking application for domestic staff with a boss dashboard for monitoring.
+Time-tracking PWA for domestic staff with a boss dashboard for monitoring.
 
 ## Scope
-- Mobile app (Expo/React Native): Worker clock-in/out via QR scan + selfie
-- Web dashboard (Vite/React): Boss manages workers, views time logs, exports CSV
+- Worker PWA (`/worker`): clock-in/out via PIN + QR scan + GPS
+- Boss dashboard (`/admin`): manages workers, views time logs, exports CSV
+- Both live in the same Vite/React app (`apps/web`)
 - Backend (Supabase): Auth, database, storage, edge functions
 
-## Success Criteria
-- Workers can clock in/out with 2 taps (action + selfie)
-- Boss can register workers, view real-time status, export time logs
-- Offline support with automatic sync
-- APK distribution (no app store)
+The original Expo mobile app, the selfie step and the APK distribution were dropped.
 
-## Timeline
-Phase 1-5: Foundation through CI/CD
-Phase 6: Release v0.1.0
+## Success Criteria
+- Workers can clock in/out by choosing the action and scanning the QR code
+- Boss can register workers, view real-time status, export time logs
+- Installable from the browser (no app store)

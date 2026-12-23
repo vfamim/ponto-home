@@ -33,7 +33,7 @@ Para colocar o seu próprio sistema de ponto eletrônico residencial no ar, siga
 ### 1. Banco de Dados (Supabase)
 1. Crie uma conta gratuita em **[https://supabase.com](https://supabase.com)** e crie um novo projeto.
 2. Acesse a aba **SQL Editor** no painel do Supabase.
-3. Crie uma nova query, copie os códigos SQL localizados em `supabase/migrations/` (na ordem do arquivo `001` ao `008`) e execute-os no editor. Isso criará:
+3. Crie uma nova query, copie os códigos SQL localizados em `supabase/migrations/` (em ordem numérica) e execute-os no editor. Pule a `010_enable_rls_all.sql`: ela só vale para o banco original, que tem tabelas de outros projetos. Isso criará:
    * As tabelas necessárias (`profiles`, `time_logs`, `app_config`).
    * As políticas de segurança e RLS (Row Level Security).
    * As funções RPC seguras de validação de PIN (`verify_pin` e `register_time_log_by_pin`).
@@ -85,4 +85,13 @@ pnpm test
 
 # Executar a verificação de integridade do TypeScript
 pnpm typecheck
+
+# Rodar tudo o que o CI exige, antes de abrir um PR
+pnpm verify
 ```
+
+## 🧭 Como contribuir
+
+* **Contexto para agentes e pessoas:** [`AGENTS.md`](AGENTS.md)
+* **Specs:** toda mudança de comportamento começa em [`docs/specs/`](docs/specs/README.md)
+* **CI/CD e quality gates:** [`docs/04-OPERATIONS/ci-cd.md`](docs/04-OPERATIONS/ci-cd.md)

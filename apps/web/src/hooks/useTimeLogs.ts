@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { buildTimeLogsCsv } from '@/lib/csv';
 import { supabase } from '@/lib/supabase';
 import type { TimeLog } from '@ponto/shared';
 
@@ -57,11 +58,7 @@ export function useTimeLogs(params: UseTimeLogsParams = {}) {
   };
 
   const exportCsv = () => {
-    const headers = ['worker_id', 'log_type', 'log_source', 'logged_at', 'qr_code_value', 'notes', 'photo_path'];
-    const rows = logs.map((log) =>
-      [log.worker_id, log.log_type, log.log_source, log.logged_at, log.qr_code_value, log.notes ? `"${log.notes.replace(/"/g, '""')}"` : '', log.photo_path ?? ''].join(',')
-    );
-    const csv = [headers.join(','), ...rows].join('\n');
+    const csv = buildTimeLogsCsv(logs);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

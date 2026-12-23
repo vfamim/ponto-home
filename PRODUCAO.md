@@ -1,5 +1,7 @@
 # 🚀 Ponto Home - Guia de Produção
 
+> ⚠️ **Documento histórico (maio de 2026).** Descreve o app Expo e o fluxo com selfie, que saíram do projeto. Para o estado atual, veja o [`README.md`](README.md) e o [`docs/04-OPERATIONS/ci-cd.md`](docs/04-OPERATIONS/ci-cd.md).
+
 ## ✅ Status Atual
 
 | Componente | Status | Observações |

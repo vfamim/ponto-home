@@ -9,6 +9,7 @@ yarn.lock
 # Build output
 dist
 **/dist
+coverage
 .expo
 **/.expo
 web-build
