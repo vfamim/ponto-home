@@ -26,7 +26,7 @@ export default function TimeLogsPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-x-3">
         <h1 className={ui.title}>Registros</h1>
-        <button type="button" onClick={exportCsv} className={`${ui.link} gap-2`}>
+        <button type="button" onClick={() => exportCsv(names)} disabled={loading || loadingWorkers} className={`${ui.link} gap-2`}>
           <Icon name="share" />
           Exportar CSV
         </button>

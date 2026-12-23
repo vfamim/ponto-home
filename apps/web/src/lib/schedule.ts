@@ -28,6 +28,13 @@ export function todayInBrasilia(now = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(now);
 }
 
+/** Dia seguinte a uma data AAAA-MM-DD. */
+export function nextDay(date: string): string {
+  const next = new Date(`${date}T12:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return next.toISOString().slice(0, 10);
+}
+
 export const formatDate = (date: string) => date.split('-').reverse().join('/');
 
 export function emptySchedule(lunchMinutes = 60): ScheduleDraft {
