@@ -79,12 +79,21 @@ def call_claude(prompt: str) -> str:
             import anthropic
 
             client = anthropic.Anthropic(api_key=api_key)
-            msg = client.messages.create(
+            # Thinking counts toward max_tokens, so leave room for it. Stream
+            # because a limit this high can exceed the non-streaming timeout.
+            with client.messages.stream(
                 model=os.environ.get("CAVEMAN_MODEL", "claude-sonnet-4-5"),
-                max_tokens=8192,
+                max_tokens=64000,
                 messages=[{"role": "user", "content": prompt}],
-            )
-            return strip_llm_wrapper(msg.content[0].text.strip())
+            ) as stream:
+                msg = stream.get_final_message()
+            if msg.stop_reason != "end_turn":
+                raise RuntimeError(
+                    f"Claude returned an incomplete response (stop_reason: {msg.stop_reason})"
+                )
+            # A thinking block can come before the text, so select by type.
+            text = "".join(b.text for b in msg.content if b.type == "text")
+            return strip_llm_wrapper(text.strip())
         except ImportError:
             pass  # anthropic not installed, fall back to CLI
     # Fallback: use claude CLI (handles desktop auth)
@@ -246,9 +255,15 @@ def compress_file(filepath: Path) -> bool:
             return False
 
         print("Fixing with Claude...")
-        compressed = call_claude(
-            build_fix_prompt(original_text, compressed, result.errors)
-        )
+        try:
+            compressed = call_claude(
+                build_fix_prompt(original_text, compressed, result.errors)
+            )
+        except Exception:
+            # Don't leave the file that failed validation in place.
+            filepath.write_text(original_text)
+            backup_path.unlink(missing_ok=True)
+            raise
         filepath.write_text(compressed)
 
     return True
