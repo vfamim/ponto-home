@@ -48,3 +48,41 @@ jobs:
         env:
           VITE_SUPABASE_URL: https://placeholder.supabase.co
           VITE_SUPABASE_ANON_KEY: placeholder-key
+
+  mcp-connector:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: MCP handler tests
+        run: node --experimental-strip-types --test supabase/functions/ponto-mcp/handler.test.ts
+
+      - name: Migration 014 tests (Postgres local)
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: |
+          psql -v ON_ERROR_STOP=1 -q -c "CREATE DATABASE agent_mcp_test"
+          psql -v ON_ERROR_STOP=1 -q -d agent_mcp_test -f supabase/tests/agent_mcp_bootstrap.sql
+          psql -v ON_ERROR_STOP=1 -q -d agent_mcp_test -f supabase/migrations/014_agent_connector_bosses.sql
+          psql -v ON_ERROR_STOP=1 -q -d agent_mcp_test -f supabase/migrations/014_agent_connector_bosses.sql
+          psql -v ON_ERROR_STOP=1 -q -d agent_mcp_test -f supabase/tests/agent_mcp_test.sql

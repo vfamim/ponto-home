@@ -12,6 +12,7 @@
     "lint": "pnpm -r run lint",
     "typecheck": "pnpm -r run typecheck",
     "test": "pnpm -r run test",
+    "test:mcp": "node --experimental-strip-types --test supabase/functions/ponto-mcp/handler.test.ts",
     "clean": "pnpm -r run clean"
   },
   "engines": {
