@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,7 @@ const db = vi.hoisted(() => ({
   tables: {} as Record<string, unknown[]>,
   errors: {} as Record<string, { message: string } | undefined>,
   updates: [] as unknown[],
+  ranges: [] as unknown[][],
   signIn: vi.fn(),
   signUp: vi.fn(),
   signOut: vi.fn(),
@@ -40,6 +41,7 @@ vi.mock('@/lib/supabase', () => ({
           }
           return (...args: unknown[]) => {
             if (method === 'eq') filters.push(args as [string, unknown]);
+            if (table === 'time_logs' && ['gte', 'lt', 'lte'].includes(method)) db.ranges.push([method, ...args]);
             if (method === 'update') db.updates.push(args[0]);
             return chain;
           };
@@ -80,6 +82,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: new Date('2026-12-23T15:10:00Z'), toFake: ['Date'] });
   db.errors = {};
   db.updates.length = 0;
+  db.ranges.length = 0;
   db.signIn.mockReset().mockResolvedValue({ data: {}, error: null });
   db.signUp.mockReset().mockResolvedValue({ error: null });
   db.signOut.mockReset().mockResolvedValue({ error: null });
@@ -175,6 +178,34 @@ describe('painel', () => {
     await userEvent.selectOptions(screen.getByLabelText('Tipo'), 'clock_in');
     expect(toggle).toHaveTextContent('Filtros (1)');
     expect(within(await screen.findByRole('table')).getAllByRole('row')).toHaveLength(3);
+  });
+
+  it('o período inclui o dia inteiro de "De" e de "Até", no horário de Brasília', async () => {
+    renderAdmin('/admin/time-logs');
+    await screen.findByRole('table');
+    fireEvent.change(screen.getByLabelText('De'), { target: { value: '2026-12-31' } });
+    fireEvent.change(screen.getByLabelText('Até'), { target: { value: '2026-12-31' } });
+    await screen.findByRole('table');
+    expect(db.ranges.slice(-2)).toEqual([
+      ['gte', 'logged_at', '2026-12-31T00:00:00-03:00'],
+      ['lt', 'logged_at', '2027-01-01T00:00:00-03:00'],
+    ]);
+  });
+
+  it('exporta o CSV com o nome da pessoa', async () => {
+    let file: Blob | undefined;
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (blob: Blob) => { file = blob; return 'blob:csv'; }, revokeObjectURL: () => {} }));
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    renderAdmin('/admin/time-logs');
+    await screen.findByRole('table');
+    await userEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
+    const text = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(file!);
+    });
+    expect(text).toContain('"Célia Duarte",celia,lunch_start');
+    vi.unstubAllGlobals();
   });
 
   it('SPEC-005 CA-8: o PIN fica fora da lista e só aparece quando pedido', async () => {

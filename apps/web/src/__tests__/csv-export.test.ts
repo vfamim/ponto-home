@@ -24,27 +24,28 @@ function timeLog(overrides: Partial<TimeLog> = {}): TimeLog {
   };
 }
 
-const HEADER = 'worker_id,log_type,log_source,logged_at,qr_code_value,notes,photo_path';
+const NAMES = { w1: 'Ana "Nina" Reis' };
+const HEADER = 'worker_name,worker_id,log_type,log_source,logged_at,qr_code_value,notes,photo_path';
 
 describe('buildTimeLogsCsv', () => {
   it('produces only the header when there are no logs', () => {
-    expect(buildTimeLogsCsv([])).toBe(HEADER);
+    expect(buildTimeLogsCsv([], NAMES)).toBe(HEADER);
   });
 
-  it('produces one row per log, in order', () => {
+  it('produces one row per log, in order, with the worker name when known', () => {
     const csv = buildTimeLogsCsv([
       timeLog({ photo_path: 'w1/clock_in_1.jpg' }),
       timeLog({ worker_id: 'w2', log_type: 'clock_out', log_source: 'manual' }),
-    ]);
+    ], NAMES);
     expect(csv.split('\n')).toEqual([
       HEADER,
-      'w1,clock_in,app,2026-05-05T08:00:00Z,QR,,w1/clock_in_1.jpg',
-      'w2,clock_out,manual,2026-05-05T08:00:00Z,QR,,',
+      '"Ana ""Nina"" Reis",w1,clock_in,app,2026-05-05T08:00:00Z,QR,,w1/clock_in_1.jpg',
+      ',w2,clock_out,manual,2026-05-05T08:00:00Z,QR,,',
     ]);
   });
 
   it('quotes notes so commas and quotes do not break columns', () => {
-    const row = buildTimeLogsCsv([timeLog({ notes: 'Trânsito, "Av. Norte"' })]).split('\n')[1];
-    expect(row).toBe('w1,clock_in,app,2026-05-05T08:00:00Z,QR,"Trânsito, ""Av. Norte""",');
+    const row = buildTimeLogsCsv([timeLog({ notes: 'Trânsito, "Av. Norte"' })], {}).split('\n')[1];
+    expect(row).toBe(',w1,clock_in,app,2026-05-05T08:00:00Z,QR,"Trânsito, ""Av. Norte""",');
   });
 });

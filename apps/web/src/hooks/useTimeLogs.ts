@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { buildTimeLogsCsv } from '@/lib/csv';
+import { nextDay } from '@/lib/schedule';
 import { supabase } from '@/lib/supabase';
 import type { TimeLog } from '@ponto/shared';
 
@@ -24,8 +25,9 @@ export function useTimeLogs(params: UseTimeLogsParams = {}) {
 
     if (params.workerId) query = query.eq('worker_id', params.workerId);
     if (params.logType) query = query.eq('log_type', params.logType);
-    if (params.dateFrom) query = query.gte('logged_at', params.dateFrom);
-    if (params.dateTo) query = query.lte('logged_at', params.dateTo);
+    // O dia vai da meia-noite à meia-noite de Brasília, e o "Até" inclui o dia escolhido.
+    if (params.dateFrom) query = query.gte('logged_at', `${params.dateFrom}T00:00:00-03:00`);
+    if (params.dateTo) query = query.lt('logged_at', `${nextDay(params.dateTo)}T00:00:00-03:00`);
 
     const { data, error } = await query;
 
@@ -57,9 +59,9 @@ export function useTimeLogs(params: UseTimeLogsParams = {}) {
     await fetchLogs();
   };
 
-  const exportCsv = () => {
-    const csv = buildTimeLogsCsv(logs);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const exportCsv = (names: Record<string, string>) => {
+    // O BOM faz o Excel mostrar os acentos certos.
+    const blob = new Blob(['\ufeff', buildTimeLogsCsv(logs, names)], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
